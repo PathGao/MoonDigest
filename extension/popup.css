@@ -102,6 +102,11 @@ body {
   display: block;
 }
 
+/* An img without a cover still draws Chrome's light frame round the box. */
+.cover img[hidden] {
+  display: none;
+}
+
 .duration {
   position: absolute;
   right: 0;
