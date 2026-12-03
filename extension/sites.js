@@ -752,8 +752,9 @@
     return url.toString();
   }
 
+  // exp is a comma list (exp=xpo,xwmhp,xpe).
   function ytNeedsPot(baseUrl) {
-    return /^(xpe|xpv)$/.test(parseUrl(baseUrl)?.searchParams.get("exp") || "");
+    return (parseUrl(baseUrl)?.searchParams.get("exp") || "").split(",").some((exp) => exp === "xpe" || exp === "xpv");
   }
 
   // Caption tracks of a player response, URLs left as baseUrl.
@@ -776,7 +777,7 @@
   }
 
   // Tracks of one client with final URLs. The PO token is captured from the
-  // page player only when a track's URL demands one (exp=xpe/xpv); such
+  // page player only when a track's URL demands one (exp lists xpe or xpv); such
   // tracks are dropped when no token can be had, as yt-dlp does.
   // io.withoutPot (token rejected) drops them without capturing.
   async function ytClientTracks(ref, io, clientName) {

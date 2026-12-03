@@ -566,6 +566,11 @@ async function ytComments(next, byContinuation) {
   // Page player with exp=xpe: the token is captured once and applied to every track.
   eq(await sourcesOf({}, { readPlayer: async () => ytPlayer([potTrack, freeTrack]), capturePot: capture }), { calls: [], tracks: ["WEB:.en:TOK", "WEB:.de:TOK"] });
   eq(captures, 1);
+  // exp is a comma list (exp=xpo,xwmhp,xpe): xpe anywhere in it demands the token.
+  const listTrack = { ...potTrack, url: "https://www.youtube.com/api/timedtext?v=dQw4w9WgXcQ&exp=xpo%2Cxwmhp%2Cxpe&lang=en" };
+  captures = 0;
+  eq(await sourcesOf({}, { readPlayer: async () => ytPlayer([listTrack]), capturePot: capture }), { calls: [], tracks: ["WEB:.en:TOK"] });
+  eq(captures, 1);
   // A second fetchTracks for the same video (expired URLs) reuses the token and re-reads the player.
   const again = ytIo({ "next:dQw4w9WgXcQ": watchNext("") }, { readPlayer: async () => ytPlayer([potTrack]), capturePot: capture });
   eq((await yt.fetchTracks(ref, {}, again.io)).tracks.map((item) => item.source), ["WEB"]);
