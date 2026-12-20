@@ -59,6 +59,7 @@ const els = {
   exportPopover: document.getElementById("spExportPopover"),
   historyList: document.getElementById("spHistoryList"),
   messages: document.getElementById("spMessages"),
+  selection: document.getElementById("spPageSelection"),
   input: document.getElementById("spInput"),
   sendBtn: document.getElementById("spSendBtn"),
   generating: document.getElementById("spGenerating"),
@@ -159,6 +160,8 @@ function setInput(text) {
 }
 
 function bindEvents() {
+  els.selection.querySelector("button").addEventListener("click", () => setPageSelection(""));
+  window.addEventListener("pagehide", () => watchPage(null));
   els.input.addEventListener("input", () => setLang(els.input, els.input.value));
   els.input.addEventListener("keydown", (e) => {
     if (MdgTyping.composing(e)) return;
@@ -194,6 +197,13 @@ function bindEvents() {
   els.subtitleSelect.addEventListener("change", () => void pickSubtitle());
   els.refreshBtn.addEventListener("click", () => void refreshContextManually());
   chrome.runtime.onMessage.addListener((message, sender) => {
+    if (message?.type === "page-selection") {
+      if (pageWatch && sender.tab?.id === pageWatch.tabId && sender.frameId === 0 && message.token === pageWatch.token &&
+          pageWatch.url === state.view().context?.url && typeof message.text === "string") {
+        setPageSelection(message.text.slice(0, 4000));
+      }
+      return false;
+    }
     if (message?.type === "mdg-subtitle-changed") {
       if (subtitleFrom(sender)) void rereadShownContext();
       return false;
@@ -277,12 +287,14 @@ function bindEvents() {
     scheduleLiveContextSync();
   });
   chrome.tabs.onActivated.addListener(() => {
+    watchPage(null);
     scheduleLiveContextSync();
   });
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (!tab?.active) {
       return;
     }
+    if (pageWatch?.tabId === tabId && (changeInfo.url || changeInfo.status === "loading")) watchPage(null);
     if (!changeInfo.url && changeInfo.status !== "complete") {
       return;
     }
@@ -369,7 +381,117 @@ function platformRemedy() {
     : { label: ADD_PLATFORM, run: () => chrome.runtime.openOptionsPage() };
 }
 
-// The AI texts come in two sets the user edits (DESIGN): the web* keys on a web page, the original keys on a video.
+let pageWatch = null;
+let pageSelection = "";
+let watchQueue = Promise.resolve();
+
+function setPageSelection(text) {
+  if (text === pageSelection) return;
+  pageSelection = text;
+  els.selection.hidden = !text;
+  els.selection.querySelector("strong").textContent = text.length === 4000 ? "已选中前 4,000 字" : `已选中 ${text.length} 字`;
+  els.selection.querySelector("div").textContent = text;
+  renderFollowups();
+}
+
+// Only the currently watched document may contribute a selection. Serialize injections so a late
+// watch from the previous page cannot replace the new listener in the tab's isolated world.
+function watchPage(tabId, url) {
+  const old = pageWatch;
+  if (!chrome.scripting || (!old && !tabId) || (old?.tabId === tabId && old?.url === url)) return;
+  const next = tabId ? { tabId, url, token: crypto.randomUUID() } : null;
+  pageWatch = next;
+  setPageSelection("");
+  watchQueue = watchQueue.then(async () => {
+    if (old) await chrome.scripting.executeScript({ target: { tabId: old.tabId }, func: MdgPageAnchor.unwatch, args: [old.token] }).catch(() => {});
+    if (!next || pageWatch !== next) return;
+    const result = await chrome.scripting.executeScript({ target: { tabId }, func: MdgPageAnchor.watch, args: [url, next.token] }).catch(() => null);
+    if (pageWatch === next && !result?.[0]?.result) pageWatch = null;
+  });
+}
+
+async function locatePageText(button, text) {
+  const { run, context } = state.view();
+  const jump = jumps.next();
+  const tab = await MdgSites.activeTab().catch(() => null);
+  if (!jump.alive || !run.alive || !button.isConnected) return;
+  const url = context?.url;
+  const found = tab?.id && url && (await chrome.scripting.executeScript({
+    target: { tabId: tab.id }, func: MdgPageAnchor.locate, args: [url, text, button.classList.contains("sp-page-chapter")]
+  }).catch(() => null))?.[0]?.result;
+  if (!jump.alive || !run.alive || !button.isConnected) return;
+  for (const other of els.messages.querySelectorAll(".is-located")) other.classList.remove("is-located");
+  if (!found) {
+    showConversationContextNotice(`无法定位原文：${text}`, NOTICE_LONG_MS);
+    return;
+  }
+  button.classList.add("is-located");
+  window.setTimeout(() => {
+    if (jump.alive) button.classList.remove("is-located");
+  }, 4500);
+}
+
+function pageIntro(context) {
+  const { partial, sections, sources } = MdgPageReading.plan(context);
+  const count = sections.length ? `已读取 ${sections.length} 个章节` : `已读取正文 · ${context.pageMarkdown.length.toLocaleString("en-US")} 字符`;
+  const hint = context.pageTruncated ? "只读取了前 20 万字符，总结时将选取部分正文。" : partial ? "正文较长，总结时将选取部分段落。" : "";
+  const chapters = sections.slice(0, 60).map(({ title, text }, i) =>
+    `<button type="button" class="sp-page-chapter" title="${escapeHtml(text)}"><span>${i + 1}</span>${escapeHtml(title)}</button>`);
+  const more = chapters.length > 4 ? `<details><summary>更多章节（${chapters.length - 4}）</summary>${chapters.slice(4).join("")}</details>` : "";
+  return `<div class="sp-page-intro"><div class="sp-page-scope"><strong>${count}</strong>
+    ${hint ? `<div>${hint}</div>` : ""}
+    <details><summary>查看阅读范围</summary>总结预计发送 ${sources.length} 段。追问时优先选取相关段落。可选中网页文字提问，最多带入 4,000 字。</details></div>
+    ${chapters.length ? `<strong>文章目录${sections.length > 60 ? "（前 60 项）" : ""}</strong>${chapters.slice(0,4).join("")}${more}` : ""}</div>`;
+}
+
+function renderPageEvidence(content, reading) {
+  if (!Array.isArray(reading.citations) || !Number.isInteger(reading.count)) return;
+  const sources = new Map();
+  for (const source of reading.citations) {
+    if (Number.isInteger(source?.id) && typeof source.text === "string" && source.text) sources.set(source.id, source);
+  }
+  const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (n.data.includes("【段") && !n.parentElement.closest("a,pre,code,math")) nodes.push(n);
+  }
+  for (const node of nodes) {
+    const fragment = document.createDocumentFragment();
+    let start = 0;
+    for (const match of node.data.matchAll(/【段(\d+)】/g)) {
+      const source = sources.get(Number(match[1]));
+      if (!source?.text) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "sp-page-cite";
+      button.textContent = `第 ${source.id} 段 · ${source.title || "原文"}`;
+      button.title = source.text;
+      button.addEventListener("click", () => void locatePageText(button, source.text));
+      fragment.append(node.data.slice(start, match.index), button);
+      start = match.index + match[0].length;
+    }
+    if (start) {
+      fragment.append(node.data.slice(start));
+      node.replaceWith(fragment);
+    }
+  }
+  const scope = document.createElement(sources.size ? "details" : "div");
+  scope.className = "sp-page-evidence";
+  const label = `${reading.partial ? "仅发送部分正文" : "已发送提取的正文"} · ${reading.count} 段`;
+  if (sources.size) {
+    const summary = document.createElement("summary");
+    summary.textContent = `${label} · 引用摘录`;
+    scope.append(summary);
+    for (const source of sources.values()) {
+      const excerpt = document.createElement("p");
+      excerpt.textContent = `第 ${source.id} 段　${source.text}`;
+      scope.append(excerpt);
+    }
+  } else scope.textContent = label;
+  content.prepend(scope);
+}
+
+// Pages and videos have separate user-editable prompts.
 const isPage = (context) => context?.isVideoContext === false;
 const summaryPrompt = (context) => (isPage(context) ? aiPrefs.webAiSummaryPrompt : aiPrefs.playerAiQuickPrompt);
 const systemPromptFor = (context) => (isPage(context) ? aiPrefs.webAiSystemPrompt : aiPrefs.aiSystemPrompt);
@@ -641,6 +763,7 @@ async function act(event) {
   }
   if (!run.alive) {
     // Another conversation: the 导出对话 menu and the auto-sync status were about the one before.
+    setPageSelection("");
     hideExportPopover();
     hideSyncStatus();
     clearStreamRuntimeState();
@@ -696,7 +819,7 @@ async function runEffect(effect) {
     case "autoSend": {
       // Only the prompt as it was filled, or as the setting changed it since: an edit makes it the user's to send.
       const typed = els.input.value.trim();
-      if (typed === effect.prompt.trim() || typed === summaryPrompt(state.view().context)?.trim()) void sendMessage();
+      if (typed === effect.prompt.trim() || typed === summaryPrompt(state.view().context)?.trim()) void sendMessage(undefined, { summary: true });
       return;
     }
     case "focus":
@@ -790,6 +913,7 @@ async function readContextState({ refresh = false, silent = false, follow = fals
   const atTab = await act({ type: "TAB_READ", tab: tab?.id ? { url: tab.url, title: tab.title } : null, follow });
   const followed = atTab.some((effect) => effect.type === "followed");
   if (!tab?.id) {
+    watchPage(null);
     updateContextChip();
     if (!silent && !state.view().bound) {
       resetConversationView(state.view().live.error);
@@ -806,6 +930,8 @@ async function readContextState({ refresh = false, silent = false, follow = fals
   const error = ok ? "" : MdgSites.isBiliVideoGone(resp?.code) ? MdgErrors.LABEL.videoGone : `${MdgErrors.TEXT.videoReadFailed}：${MdgErrors.text(resp)}`;
   const noRetry = !ok && !MdgErrors.remedies(resp?.code).includes("retry");
   const effects = await act({ type: "CONTEXT_ARRIVED", payload: ok ? resp.payload : null, error, noRetry, follow });
+  if (!run.alive) return contextLoad;
+  watchPage(ok && resp.payload.pageAccess === "ready" ? tab.id : null, resp?.payload?.url);
   if (!ok) {
     updateContextChip();
     if (!silent && !state.view().bound) {
@@ -1027,7 +1153,7 @@ function suggestionsContent() {
   // A subtitle that failed or needs a login gets 重试, as in 专注模式 (the popup has 刷新): the context is read again.
   const retry = MdgErrors.remedies(MdgErrors.subtitleCode(context)).includes("retry") ? ` <button type="button" class="sp-chip sp-grant-btn" data-act="retry">${MdgErrors.LABEL.retry}</button>` : "";
   return {
-    html: `<p class="sp-empty-intro">${escapeHtml(introText())}${retry}</p>${prompt ? `<button type="button" class="sp-summary-btn" data-act="summary" title="${escapeHtml(prompt)}">${AI_SPARK}${MdgErrors.LABEL.aiSummary}</button>` : ""}`,
+    html: `${isPage(context) ? pageIntro(context) : `<p class="sp-empty-intro">${escapeHtml(introText())}${retry}</p>`}${prompt ? `<button type="button" class="sp-summary-btn" data-act="summary" title="${escapeHtml(prompt)}">${AI_SPARK}${MdgErrors.LABEL.aiSummary}</button>` : ""}`,
     summary: { prompt, video: ref.videoId ? `${ref.site}:${ref.videoId}:${ref.pageIndex}` : ref.url }
   };
 }
@@ -1051,6 +1177,9 @@ function renderSuggestions() {
     node.querySelector('[data-act="summary"]')?.addEventListener("click", () => sendSummary(summary.prompt));
     node.querySelector('[data-act="retry"]')?.addEventListener("click", () => void refreshContextManually());
     node.querySelector('[data-act="platforms"]')?.addEventListener("click", () => void platformRemedy().run());
+    for (const button of node.querySelectorAll(".sp-page-chapter")) {
+      button.addEventListener("click", () => void locatePageText(button, button.title));
+    }
     if (video) void renderTriageSummary(node);
   }
   if (!summary) {
@@ -1117,7 +1246,7 @@ function renderFollowups() {
   if (!els.followups) {
     return;
   }
-  const prompts = presetPrompts();
+  const prompts = pageSelection ? ["解释这段", "举个例子"] : presetPrompts();
   const reason = followupBlockReason();
   const collapsible = prompts.length > FOLLOWUP_PREVIEW + 1;
   const visible = collapsible && !followupsExpanded ? prompts.slice(0, FOLLOWUP_PREVIEW) : prompts;
@@ -1169,8 +1298,7 @@ function startFollowupMarquee(btn) {
 
 // The panel's AI 总结 sends at once. The prompt a video switch filled in goes with it, so it is not left in the box.
 function sendSummary(prompt) {
-  if (els.input.value.trim() === prompt.trim()) void sendMessage();
-  else void sendMessage(prompt);
+  void sendMessage(els.input.value.trim() === prompt.trim() ? undefined : prompt, { summary: true });
 }
 
 let presetRedraw = false;
@@ -1670,7 +1798,7 @@ function renderConversationMessages() {
     }
     const node = document.createElement("div");
     node.className = "sp-msg sp-msg-assistant";
-    renderAssistantMessage(node, String(message.content || ""));
+    renderAssistantMessage(node, String(message.content || ""), message.reading);
     els.messages.appendChild(node);
   });
   if (unanswered) {
@@ -1848,11 +1976,14 @@ async function resolveConversationContext(contextRef) {
 // conversation meanwhile is skipped, another window's save drawn after it); replaces (重试's failed turn) and the empty
 // state are hidden meanwhile. onStart runs once the question is surely sent (重试 takes the failed turn away only then).
 // Not sent (the video did not load, the conversation changed), the question goes and what it hid comes back.
-async function sendMessage(prompt, { onStart = null, replaces = [] } = {}) {
+async function sendMessage(prompt, { onStart = null, replaces = [], summary = false } = {}) {
   const typed = prompt === undefined;
-  const text = String(typed ? els.input.value : prompt).trim();
+  const questionText = String(typed ? els.input.value : prompt).trim();
+  const origin = pageWatch;
+  const selected = !summary && !replaces.length ? pageSelection : "";
+  const text = selected ? `${questionText}\n\n选中内容：\n${selected}` : questionText;
   // One turn at a time: a second Enter or chip click while the question's context loads, or while a reply runs, does nothing.
-  if (!text || state.view().turn !== "idle" || readOnlyReason()) {
+  if (!questionText || state.view().turn !== "idle" || readOnlyReason()) {
     return;
   }
   hidePresetPopover();
@@ -1873,9 +2004,9 @@ async function sendMessage(prompt, { onStart = null, replaces = [] } = {}) {
   const unsent = () => {
     if (typed && !run.alive && state.view().draftKey !== draftKey) {
       if (id && !state.view().saved.some((c) => c.id === id)) return;
-      if (!drafts.get(draftKey)) drafts.set(draftKey, text);
+      if (!drafts.get(draftKey)) drafts.set(draftKey, questionText);
     } else if (typed && !els.input.value.trim()) {
-      setInput(text);
+      setInput(questionText);
     }
   };
   if (typed) {
@@ -1896,11 +2027,11 @@ async function sendMessage(prompt, { onStart = null, replaces = [] } = {}) {
   }
   // Another conversation now (the tab moved to another video, another was opened) ended the turn: the question was
   // not asked there. Nor when the tab left the video while the context loaded, or a saved video no longer resolves to one.
-  const here = hasContext && state.view().turn === "loading";
+  const here = run.alive && hasContext && state.view().turn === "loading";
   const context = state.view().context;
   const blocked = here && context.isVideoContext === false ? pageReason(context) : "";
-  if (!here || blocked) {
-    state.dispatch({ type: "UNSENT" });
+  if (!here || blocked || (selected && (origin !== pageWatch || origin?.url !== context?.url))) {
+    if (run.alive) state.dispatch({ type: "UNSENT" });
     question.remove();
     reply.remove();
     if (turnAnchor?.node === question) turnAnchor = null;
@@ -1914,6 +2045,7 @@ async function sendMessage(prompt, { onStart = null, replaces = [] } = {}) {
     return;
   }
 
+  if (selected && selected === pageSelection) setPageSelection("");
   onStart?.();
   els.messages.querySelectorAll(".sp-msg-retry").forEach((button) => button.remove());
   suggestionsNode?.remove();
@@ -1941,6 +2073,7 @@ async function sendMessage(prompt, { onStart = null, replaces = [] } = {}) {
     providerId,
     context: {
       ...context,
+      ...(isPage(context) && { pageSelection: selected, pageSummary: summary, pageQuestion: questionText }),
       aiSystemPrompt: systemPromptFor(context)
     },
     prompt: text,
@@ -1961,6 +2094,8 @@ function bindStreamPort(stream) {
       if (stream === activeStream) void act({ type: "TOKEN" });
       stream.raw += String(msg.data || "");
       scheduleStreamRender(stream);
+    } else if (msg.type === "reading") {
+      stream.reading = msg.reading;
     } else if (msg.type === "notice") {
       stream.notice = String(msg.text || "");
     } else if (msg.type === "done") {
@@ -2018,8 +2153,8 @@ function closeStream(stream) {
 
 // A reply that left its conversation ended: state puts it after its question, also in the shown conversation when
 // the user reopened it meanwhile.
-async function finishDetachedStream({ conversationId, promptIndex, prompt, raw, attached }) {
-  const effects = await act({ type: "REPLY_FINISHED", conversationId, promptIndex, prompt, raw, external: Boolean(attached) });
+async function finishDetachedStream({ conversationId, promptIndex, prompt, raw, reading, attached }) {
+  const effects = await act({ type: "REPLY_FINISHED", conversationId, promptIndex, prompt, raw, reading, external: Boolean(attached) });
   if (effects.length && conversationId === state.view().id) {
     redrawConversation();
   }
@@ -2048,13 +2183,13 @@ function endStream(stream, { stopped = "", error = "", code = "" } = {}) {
   const failed = !saved && Boolean(stopped || error);
   // An unanswered failure is not saved, so state keeps it for every redraw (去设置 and a focus change redraw). A reply
   // attached from the background is written by it: the stored list then brings the whole answer (SAVED_CHANGED).
-  void act({ type: "STREAM_ENDED", raw, failure: failed ? { stopped, notice, error, code } : null, external: Boolean(stream.attached) });
+  void act({ type: "STREAM_ENDED", raw, reading: stream.reading, failure: failed ? { stopped, notice, error, code } : null, external: Boolean(stream.attached) });
   if (failed) {
     node.innerHTML = "";
   } else if (stream.attached && !saved) {
     node.remove();
   } else {
-    renderAssistantMessage(node, raw);
+    renderAssistantMessage(node, raw, stream.reading);
   }
   if (node.isConnected) appendReplyEnd(node, { prompt, raw, stopped, notice, error, code, saved });
   syncSendUi();
@@ -2157,7 +2292,7 @@ function clearStreamRuntimeState() {
   streamSlowNotice = null;
 }
 
-function renderAssistantMessage(node, raw) {
+function renderAssistantMessage(node, raw, reading) {
   node.innerHTML = "";
   const cleanedRaw = stripThinkBlocks(raw);
   const pasteReadyRaw = normalizeMarkdownForSectionPaste(cleanedRaw);
@@ -2167,6 +2302,7 @@ function renderAssistantMessage(node, raw) {
   content.innerHTML = renderMarkdown(cleanedRaw);
   // A web page has no time to jump to.
   if (!state.view().nonVideo) linkifyAssistantTimestamps(content);
+  else if (reading) renderPageEvidence(content, reading);
   node.appendChild(content);
 
   const actions = document.createElement("div");

@@ -256,6 +256,18 @@ const tick = () => new Promise((r) => setImmediate(r));
     assert.ok(page.includes('btn.addEventListener("click", () => void sendMessage(visible[index]));'), "快捷追问 passes its text");
     ctx.renderAssistantMessage = () => {};
     endShown();
+    state.dispatch({ type: "NEW" });
+    show({ ...web("same"), pageAccess: "ready", pageMarkdown: "原文" });
+    const prefs = vm.runInContext("aiPrefs", ctx);
+    const oldSummary = prefs.webAiSummaryPrompt;
+    prefs.webAiSummaryPrompt = "解释这段";
+    vm.runInContext('pageWatch = { url: state.view().context.url }; pageSelection = "选中文字"; els.selection.querySelector = () => ({})', ctx);
+    await ctx.sendMessage("解释这段");
+    assert.ok(asked.at(-1).includes("选中文字"), "a follow-up sharing the summary prompt keeps the selection");
+    endShown();
+    prefs.webAiSummaryPrompt = oldSummary;
+    vm.runInContext("pageWatch = null", ctx);
+    show(video);
     Object.assign(ctx, { appendUserMessage: realUser, appendAssistantPlaceholder: realPlaceholder });
     ctx.chrome.runtime.connect = realConnect;
   }

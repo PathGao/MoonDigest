@@ -404,6 +404,13 @@ process.on("exit", (code) => {
     await wait(10);
     port.disconnect();
     await chat;
+    port = openPort();
+    ctx.fetch = streamingFetch([{ after: 5, chunk: sse({ content: "回答【段1】" }) }, { after: 0, done: true }]);
+    const webRecord = { ...record, id: "web", isVideoContext: false, contextUrl: "https://example.com", contextKey: "page:https://example.com", contextRef: { url: "https://example.com" } };
+    chat = port.fn({ ...CHAT, context: { isVideoContext: false, pageMarkdown: "原句" }, reply: { conversationId: "web", promptIndex: 0, record: webRecord } });
+    port.disconnect();
+    await chat;
+    assert.equal(stored("web")[1].reading.citations[0].text, "原句");
     const made = store[ctx.MdgLimits.KEYS.aiConversations].find((c) => c.id === "new1");
     assert.deepStrictEqual([made.title, made.contextKey, made.messages], ["T", record.contextKey, [{ role: "user", content: "q" }, { role: "assistant", content: "答案" }]]);
     port = openPort();
@@ -561,13 +568,13 @@ process.on("exit", (code) => {
   assert.strictEqual(ctx.buildAiMessages({ context: { subtitleMarkdown: "字幕" }, userPrompt: "q", history: turn(1) }).notices.length, 0);
 
   // A web page (isVideoContext false): a reading assistant over its main text, never the subtitle wording; a long body is
-  // sampled like a long subtitle and the user is told 正文过长.
+  // selected by section and question, with source IDs bound to the turn.
   const pageCtx = { isVideoContext: false, title: "文章", author: "作者", published: "2026-01-02", siteName: "example.com", pageMarkdown: "## 一节\n\n正文内容", pageAccess: "ready" };
   const pageAsk = ctx.buildAiMessages({ context: pageCtx, userPrompt: "q", systemPrompt: "自定义要求" });
   const pageSystem = pageAsk.messages[0].content;
   assert.match(pageSystem, /^你是一个阅读助手。当前用户正在读一个网页，标题：「文章」/);
   assert.match(pageSystem, /作者：作者 \| 发布日期：2026-01-02 \| 网站：example\.com/);
-  assert.match(pageSystem, /以下是网页正文（Markdown）：\n\n## 一节\n\n正文内容/);
+  assert.match(pageSystem, /以下是网页正文（Markdown）：\n\n【段1】## 一节\n\n【段2】正文内容/);
   assert.match(pageSystem, /以下是额外系统要求：\n自定义要求/);
   assert.doesNotMatch(pageSystem, /字幕|评论|视频/);
   assert.deepStrictEqual([...pageAsk.notices], []);
@@ -585,8 +592,17 @@ process.on("exit", (code) => {
   assert.throws(() => ctx.checkSyncItems({ webAiSystemPrompt: "字".repeat(3000) }), /网页的系统提示词太长/);
   const longPage = ctx.buildAiMessages({ context: { ...pageCtx, pageMarkdown: Array.from({ length: 4000 }, (_, i) => `第 ${i} 行 ${"字".repeat(40)}`).join("\n") }, userPrompt: "q" });
   assert.ok(longPage.messages[0].content.length < 62000);
-  assert.match(longPage.messages[0].content, /全文过长，均匀抽取了约 1\/\d+ 的行/);
-  assert.deepStrictEqual([...longPage.notices].map((n) => n.replace(/\d+$/, "N")), ["正文过长，只发送了均匀抽取的约 1/N"]);
+  assert.match(longPage.messages[0].content, /只提供了部分正文/);
+  assert.ok(longPage.reading.partial);
+  const evidence = ctx.pageEvidence(pageAsk.reading, "回答【段2】【段9】【段2】");
+  assert.deepStrictEqual(structuredClone(evidence), { partial: false, count: 2, citations: [{ id: 2, title: "一节", text: "正文内容" }] });
+  const prior = [{ role: "user", content: "问" }, { role: "assistant", content: "答", reading: evidence }];
+  assert.deepStrictEqual(structuredClone(ctx.trimAiHistory(prior).messages[1]), { role: "assistant", content: "答" });
+  for (const length of [60000, 60001]) {
+    const pageMarkdown = "## 退款\n可申请退款。\n例外：定制品不退款。\n".padEnd(length, "甲");
+    const request = ctx.buildAiMessages({ context: { ...pageCtx, pageMarkdown }, userPrompt: "定制品能退款吗？" });
+    assert.match(request.messages[0].content, /可申请退款。\n例外：定制品不退款。/);
+  }
 
   // An error object inside a 200 stream ends the reply with that error instead of a silent "done".
   ctx.fetch = streamingFetch([

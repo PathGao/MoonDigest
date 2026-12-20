@@ -40,6 +40,10 @@
   // The shown conversation's own video (its saved context), else the shown context's.
   const shownPartUrl = (s) => (s.conv.pinned ? partUrl({ ...s.conv.pinned.contextRef, url: s.conv.pinned.contextUrl }) : partUrl(shown(s)));
 
+  function messageRecord({ role, content, reading }) {
+    return { role, content: String(content || ""), ...(role === "assistant" && reading && { reading }) };
+  }
+
   function normalizeConversations(value) {
     if (!Array.isArray(value)) {
       return [];
@@ -49,7 +53,7 @@
         const messages = Array.isArray(item?.messages)
           ? item.messages
               .filter((msg) => msg && (msg.role === "user" || msg.role === "assistant") && typeof msg.content === "string")
-              .map((msg) => ({ role: msg.role, content: String(msg.content) }))
+              .map(messageRecord)
           : [];
         const id = String(item?.id || "").trim();
         if (!id || !messages.length) {
@@ -308,7 +312,7 @@
         isVideoContext: conversation.isVideoContext !== false,
         contextRef: conversation.contextRef || null
       };
-      s.conv.messages = conversation.messages.map((m) => ({ role: m.role, content: String(m.content || "") }));
+      s.conv.messages = conversation.messages.map(messageRecord);
       if (fitsLive(s)) s.conv.resolved = { ...s.live.context };
     }
     return effects;
@@ -364,7 +368,7 @@
       updatedAt: now,
       contextRef: pinned.contextRef || buildConversationContextRef(context),
       pageHydrated: s.saved.find((item) => item.id === id)?.pageHydrated === true,
-      messages: messages.map((m) => ({ role: m.role, content: String(m.content || "") }))
+      messages: messages.map(messageRecord)
     };
   }
 
@@ -453,7 +457,7 @@
   // and writes it; it stays detached (asking is refused) until the stored list shows its answer (SAVED_CHANGED), so a
   // 「done」 from the background that only means another panel took it, or an end before the write, blocks nothing for good
   // and writes nothing here.
-  function finishReply(s, { conversationId, promptIndex, prompt, raw, external }) {
+  function finishReply(s, { conversationId, promptIndex, prompt, raw, reading, external }) {
     if (external) {
       if (s.saved.some((item) => item.id === conversationId)) s.detached.set(conversationId, { promptIndex, prompt });
       return [];
@@ -464,8 +468,8 @@
       return [];
     }
     const messages = conversation.messages.slice();
-    patchReply(messages, { promptIndex, prompt, raw });
-    if (conversationId === s.conv.id) patchReply(s.conv.messages, { promptIndex, prompt, raw });
+    patchReply(messages, { promptIndex, prompt, raw, reading });
+    if (conversationId === s.conv.id) patchReply(s.conv.messages, { promptIndex, prompt, raw, reading });
     s.saved = normalizeConversations(s.saved.map((item) => (item.id === conversationId ? { ...item, messages, updatedAt: Date.now() } : item)));
     return [{ type: "save" }, { type: "autoSync", id: conversationId }];
   }
@@ -714,12 +718,12 @@
         const turn = s.turn;
         if (!step(s, event.type)) return [];
         s.turn = idleTurn();
-        if (turn.reply) return finishReply(s, { ...turn.reply, prompt: turn.prompt, raw: String(event.raw || ""), external: event.external });
+        if (turn.reply) return finishReply(s, { ...turn.reply, prompt: turn.prompt, raw: String(event.raw || ""), reading: event.reading, external: event.external });
         if (!String(event.raw || "").trim()) {
           if (event.failure) s.conv.unanswered = { prompt: turn.prompt, ...event.failure };
           return [];
         }
-        s.conv.messages.push({ role: "user", content: turn.prompt }, { role: "assistant", content: event.raw });
+        s.conv.messages.push({ role: "user", content: turn.prompt }, messageRecord({ role: "assistant", content: event.raw, reading: event.reading }));
         persist(s, turn.context, turn.key, turn.newId);
         return [{ type: "save" }, { type: "autoSync", id: s.conv.id }];
       }
@@ -758,11 +762,11 @@
   // A detached reply's answer put after its question in a conversation's messages, in place: the question must still be
   // at promptIndex with no answer yet; nothing came back (raw empty), the question goes. The background applies the
   // same rule to the stored conversation when the panel closed before the reply ended. Returns whether it changed them.
-  function patchReply(messages, { promptIndex, prompt, raw }) {
+  function patchReply(messages, { promptIndex, prompt, raw, reading }) {
     if (messages[promptIndex]?.role !== "user" || messages[promptIndex].content !== prompt || messages[promptIndex + 1]?.role === "assistant") {
       return false;
     }
-    if (String(raw || "").trim()) messages.splice(promptIndex + 1, 0, { role: "assistant", content: raw });
+    if (String(raw || "").trim()) messages.splice(promptIndex + 1, 0, messageRecord({ role: "assistant", content: raw, reading }));
     else messages.splice(promptIndex, 1);
     return true;
   }
