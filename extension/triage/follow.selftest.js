@@ -19,6 +19,23 @@ const now = 1_800_000_000;
 const ago = (d) => now - d * DAY;
 const base = () => ({ list: null, last: null, content: {}, people: {}, tags: [], map: {}, gone: {} });
 
+// A local review belongs to one follow, independent of B站 groups and special attention.
+{
+  const D = { ...base(), list: { list: ["a", "b"], followTime: { a: 20, b: 30 } }, retained: { b: 30 } };
+  const rows = new Map([["a", {}], ["b", {}]]);
+  assert.deepStrictEqual(plain(t.sideMids(D, rows, "pending")), ["a"]);
+  assert.deepStrictEqual(plain(t.sideMids(D, rows, "kept")), ["b"]);
+  assert.ok(t.feedMatch({ mid: "a" }, D, "pending"));
+  assert.ok(!t.feedMatch({ mid: "a" }, D, "kept"));
+  const saved = t.retainPatch(D, [["a", 20], ["b", 30], ["gone", 0]], true);
+  assert.deepStrictEqual(plain(saved), { next: { a: 20, b: 30 }, changed: [["a", 20]] });
+  D.retained = saved.next;
+  D.list.followTime.a = 40;
+  assert.deepStrictEqual(plain(t.sideMids(D, rows, "pending")), ["a"], "refollowing starts a new review");
+  D.retained.a = 40;
+  assert.deepStrictEqual(plain(t.retainPatch(D, saved.changed, false).next), { a: 40, b: 30 }, "an old undo cannot clear the new decision");
+}
+
 // ----- 更新状态, feed first -----
 {
   const D = base();
@@ -653,6 +670,54 @@ const p0Throttled = () => vm.runInContext("MdgErrors.TEXT.biliThrottled", ctx);
   });
   const feed = { ok: true, data: { items: [{ bvid: "BVb", mid: "u2", name: "乙", title: "B", at: sec - 2 * DAY }, { bvid: "BVc", mid: "u1", name: "甲", title: "C", at: sec - 3 * DAY }], offset: "", hasMore: false } };
   const feedSends = (p) => p.sent.filter((m) => m.type === "follow-feed").length;
+
+  {
+    const p = await followPage({
+      store: page({ seen_BVa: [47, sec] }),
+      sync: { seenShow: "both" },
+      setup: (ctx) => ctx.document.body.classList.add("workbench")
+    });
+    const { F, E } = p.FW;
+    assert.strictEqual(F.side, "pending");
+    assert.ok(E.list.innerHTML.includes("看到 47%"));
+    F.sel.add("u1");
+    p.click("followMain", "[data-fw]", { fw: "retain" });
+    await p.settle();
+    assert.deepStrictEqual(p.store.follow_retained, { u1: 0 });
+    const area = p.ctx.chrome.storage.local;
+    const get = area.get;
+    area.get = (keys) => keys === null ? Promise.resolve(structuredClone(p.store)) : get(keys);
+    assert.deepStrictEqual(plain((await p.ctx.buildBackup()).follow.retained), { u1: 0 });
+    assert.strictEqual(F.sel.size, 0);
+    assert.ok(!E.list.innerHTML.includes("甲"));
+    p.FW.pickSide("kept");
+    assert.ok(E.list.innerHTML.includes("甲") && !E.list.innerHTML.includes("乙"));
+    p.key("u");
+    await p.settle();
+    assert.deepStrictEqual(p.store.follow_retained, {});
+    assert.ok(!p.sent.some((m) => m.type === "follow-relation"));
+  }
+
+  {
+    let release;
+    const p = await followPage({
+      store: page({ follow_view: { mode: "fav" }, seen_BVa: [47, sec] }),
+      setup: (ctx) => {
+        ctx.document.body.classList.add("workbench");
+        const get = ctx.chrome.storage.local.get;
+        ctx.chrome.storage.local.get = (keys) => Array.isArray(keys) && keys.includes("follow_list")
+          ? new Promise((resolve) => { release = () => resolve(get(keys)); }) : get(keys);
+      }
+    });
+    p.click("modeSwitch", "[data-mode]", { mode: "follow" });
+    p.click("modeSwitch", "[data-mode]", { mode: "fav" });
+    release();
+    await p.settle();
+    assert.strictEqual(feedSends(p), 0, "a delayed load after leaving 关注 must not start its feed");
+    p.click("modeSwitch", "[data-mode]", { mode: "follow" });
+    await p.settle();
+    assert.ok(!p.FW.E.list.innerHTML.includes("看到 47%"), "watch history disabled");
+  }
 
   // S3: UP 主 and 视频投稿 share #fwList and the selection belongs to its tab: switching starts the other at its top, none picked.
   {

@@ -1150,6 +1150,8 @@ const TRIAGE_HANDLERS = {
 
   "triage-classify-titles": (msg) => triageClassifyTitles(msg),
 
+  "triage-plan": (msg) => triagePlan(msg),
+  "triage-compare": (msg) => triageCompare(msg),
   "triage-ai-command": (msg) => triageAiCommand(msg),
   "triage-reading-ai-tag": (msg) => triageAiCommand(msg, READING_AI_UNIT),
 

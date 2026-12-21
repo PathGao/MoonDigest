@@ -272,6 +272,9 @@ const unfavOnlyOf = (d) => Object.fromEntries(Object.entries(d).filter(([, v]) =
     t.renderList();
     assert.ok(!t.el.list.innerHTML.includes("最近取消收藏"), "no 最近取消收藏 in a folder");
     openRecent({ A: structuredClone(savedA) });
+    t.S.focused = "BV1";
+    t.renderList();
+    assert.equal(t.S.focused, "", "empty list must not keep a shortcut target");
     t.S.items = [item(1)];
     t.S.itemMap = new Map([["BV1", t.S.items[0]]]);
     t.S.tab = "read";
@@ -2115,6 +2118,8 @@ const unfavOnlyOf = (d) => Object.fromEntries(Object.entries(d).filter(([, v]) =
   Object.assign(t.S, { query: "", tagFilter: new Set(), analyses: {}, notes: {}, tags: [], videoTags: {} });
 
   // F2 所有收藏夹: one entry per video with every folder; an unfav drops that folder unless B's favorite time is newer.
+  const [cross] = t.mergeFolderItems([{ id:"A", items:[{...item(9),favTime:50}] }, { id:"B", items:[{...item(9),favTime:90}] }]);
+  assert.deepEqual(plain(cross.favTimes), { A:50, B:90 });
   const merged = plain(t.mergeFolderItems([
     { id: "A", items: [item(1), item(2)], decisions: {} },
     { id: "B", items: [item(2), { ...item(3), favTime: 10 }, { ...item(4), favTime: 10 }, item(5)],
@@ -4534,6 +4539,18 @@ const unfavOnlyOf = (d) => Object.fromEntries(Object.entries(d).filter(([, v]) =
     await t.runStage1();
     assert.deepStrictEqual(plain(sentBvids), plain(t.visibleItems().map((it) => it.bvid)), "the run sends the listed ones");
     assert.deepStrictEqual(plain(sentBvids), ["BV702", "BV703"]);
+    const classify = handlers["triage-classify-titles"];
+    t.S.titleRes.BV702 = { verdict: "keep" };
+    sentBvids = [];
+    handlers["triage-classify-titles"] = ({ items }) => {
+      assert.equal(sentBvids.length, 0, "rerun sends a selected title only once");
+      sentBvids = items.map(x => x.bvid);
+      return { ok: true, data: { results: { BV702: { verdict: "drop" } } } };
+    };
+    await t.runStage1([t.S.itemMap.get("BV702")], true);
+    assert.deepStrictEqual(plain(sentBvids), ["BV702"]);
+    assert.equal(t.S.titleRes.BV702.verdict, "drop");
+    handlers["triage-classify-titles"] = classify;
     // One run takes at most triageCoarseBatchSize (default 100, clamped to 1000), the selection too; 重新粗看 likewise.
     {
       const many = Array.from({ length: 1005 }, (_, i) => item(5000 + i));

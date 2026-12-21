@@ -66,7 +66,7 @@ const isFinished = (it) => S.seenCfg.mark && (seenPercentOf(it) ?? 0) >= S.seenC
 // The cover with its progress bar and, once 看完了, the corner tag or the veil (html[data-seen-style] picks one).
 // Below the share, a faint 看到 N% says how far it got.
 function coverHtml(it) {
-  const pic = `<img class="cover" src="${esc(img(it.cover, "480w_270h_1c"))}" alt="" loading="lazy" referrerpolicy="no-referrer" />`;
+  const pic = !it.cover ? "" : `<img class="cover" src="${esc(img(it.cover, "480w_270h_1c"))}" alt="" loading="lazy" referrerpolicy="no-referrer" />`;
   const known = seenPercentOf(it);
   const p = S.seenCfg.bar ? known : null;
   const seen = isFinished(it);
@@ -200,6 +200,7 @@ async function showFolders(data, fresh) {
   if (open === ALL || open === REMOVED) return changed ? openFolder(open) : undefined;
   if (open && S.folders.some((f) => String(f.id) === open)) return render();
   // Back to the last real folder, else the first (默认收藏夹); 所有收藏夹 is slow to load, so it never opens by itself.
+  if (S.wb) return openFolder(ALL);
   const last = String(await storeGet(K.lastFolder, ""));
   const pick = String((S.folders.find((f) => String(f.id) === last) || S.folders[0]).id);
   el.folderSelect.value = pick;
@@ -207,6 +208,7 @@ async function showFolders(data, fresh) {
 }
 
 async function openFolder(mediaId) {
+  if (S.wb) wbReset(mediaId);
   // The folder left ends here: its reads in flight land nowhere. A later click during the decisions read wins the same way.
   const run = S.view.next();
   const all = mediaId === ALL;
@@ -240,7 +242,7 @@ async function openFolder(mediaId) {
   else ok = (await openCached(run)) || (run.alive && (await syncFolder({ force: true })));
   // A failed first read (limit, offline) still leaves the last folder's step and chips behind; a later folder owns the page.
   if (!ok && !run.alive) return;
-  S.tab = removed ? "read" : currentStage(stageCounts());
+  S.tab = removed || S.wb ? "read" : currentStage(stageCounts());
   S.classFilter = { none: "all", coarse: "all", fine: "all", read: "all" };
   S.focused = visibleItems()[0]?.bvid || "";
   render();

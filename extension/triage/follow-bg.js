@@ -10,7 +10,7 @@
 // - follow-group-move { mids, from, to }  关注分组：from 为空是加进 to（copyUsers），否则从 from 移到 to（moveUsers）。
 //                             -10 是特别关注，0 是默认分组。成功后改好 follow_list.special / groups。
 //                             整批被拒时逐个再发，→ { skipped: [{ mid, error }] } 是 B站 不收的（如已注销）；全被拒才报错。
-// - follow-forget { mids }    清理：删掉这些人的已取消关注记录（连同记录里的标签），不改 B站。
+// - follow-forget { mids }    清理：删掉这些人的已取消关注记录、标签和保留标记，不改 B站。
 // - follow-group-create { name } → { id, name }；follow-group-rename { id, name }；follow-group-delete { id }
 //                             新建、改名、删除 B站 的关注分组，成功后改好 follow_groups（删除时成员的 groups 也去掉它）。
 // - follow-ai-tag { instruction, mids, tags, maxNewTags, allowRemove, scope }
@@ -812,10 +812,15 @@ async function followGroupsDone(done, from, to) {
 
 async function followForget({ mids }) {
   const list = (Array.isArray(mids) ? mids : []).map(String);
-  await followUpdate(["unfollowed"], (s) => {
+  await followUpdate(["unfollowed", "retained"], (s) => {
     const unf = { ...s.unfollowed };
-    for (const m of list) delete unf[m];
-    return { unfollowed: unf };
+    const retained = { ...s.retained };
+    for (const m of list) {
+      if (!Object.hasOwn(unf, m)) continue;
+      delete unf[m];
+      delete retained[m];
+    }
+    return { unfollowed: unf, retained };
   });
   return {};
 }

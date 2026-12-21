@@ -19,6 +19,9 @@
         const m = map.get(it.bvid);
         // One list marking an episode 番剧 (a 稍后再看 snapshot from before it did may not) marks it for every write.
         if (m) {
+          // The merged row is not a single collection event. Only duplicates need per-folder timestamps.
+          m.favTimes ??= { [m.folders[0]]: m.favTime };
+          m.favTimes[id] = it.favTime;
           m.folders.push(id);
           if (it.ogv) m.ogv = true;
         } else map.set(it.bvid, { ...it, folders: [id] });

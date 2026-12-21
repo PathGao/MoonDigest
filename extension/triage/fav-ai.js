@@ -15,9 +15,7 @@ const { TITLES_PER_REQUEST } = TriageUi;
 const coarseOpen = () => S.items.filter((it) => inStage(it, "none") && !S.coarseFailed.has(it.bvid) && passFilter(it));
 const stage1Pending = () => pickBatch(coarseOpen(), coarseBatchSize(), "none");
 
-// list: 未分析 by default; 重新粗看 passes the cards whose 粗看 used an older 判断标准. Their old results stay on the
-// cards until new ones replace them, so a stopped or failed run loses nothing.
-// redo: 按新标准重新粗看, which only changes the pill's words.
+// An explicit rerun can use unchanged criteria. Keep each previous result until its replacement arrives.
 async function runStage1(list = stage1Pending(), redo = false) {
   if (runs.get("stage1")) return;
   // Everything the run needs is taken now: it keeps going after another folder opens. Sending a card again drops its
@@ -25,9 +23,10 @@ async function runStage1(list = stage1Pending(), redo = false) {
   for (const it of list) S.coarseFailed.delete(it.bvid);
   const folder = String(S.mediaId);
   const judge = new Map(list.map((it) => [it.bvid, judgeOf(it)]));
-  // Due: no 粗看 yet, or one made under another 判断标准.
+  const requested = redo ? new Set(list.map(it => it.bvid)) : null;
   const due = (it) => {
     const r = S.titleRes[it.bvid];
+    if (requested) return requested.has(it.bvid);
     return !VERDICTS[r?.verdict] || isStale(r, judge.get(it.bvid).crit);
   };
   // In its own folder the live step decides (a card may have been sorted meanwhile); elsewhere only the result does.
@@ -65,6 +64,7 @@ async function runStage1(list = stage1Pending(), redo = false) {
     done({ batch, crit }, r) {
       const results = r.data?.results || {};
       for (const it of batch) {
+        requested?.delete(it.bvid);
         if (results[it.bvid]) S.titleRes[it.bvid] = { criteria: crit, ...results[it.bvid] };
         else S.coarseFailed.set(it.bvid, r.ok ? r.data?.failed?.[it.bvid] || "AI 回复里没有这个视频" : MdgErrors.text(r));
       }

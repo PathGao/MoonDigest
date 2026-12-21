@@ -107,3 +107,57 @@ a.fw-title:hover { background: none; color: var(--link); text-decoration: underl
 .viewer-line .name:hover { color: var(--link); }
 /* 加进 / 移到分组: the line under the target explains what the target does; it is no warning (收藏夹's is one). */
 body.follow-mode #transferUnchosen { color: var(--muted); font-size: var(--fs-xs); }
+
+/* Keep the selection next to the filters even with the header folded. */
+body.workbench.follow-mode {
+  .main {
+    grid-template-rows: auto auto auto auto auto minmax(0, 1fr);
+    grid-template-areas: "head" "tabs" "bar" "tagbar" "fw-dock" "list";
+  }
+  .main.viewing { grid-template-areas: "head head" "tabs tabs" "bar bar" "tagbar tagbar" "fw-dock fw-dock" "list viewer"; }
+  #followSide { background: var(--bg); }
+  #followSide .side-item.on { color: var(--text); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+  .fw-head .folder-title { font-size: 21px; }
+  .fw-tabs button { border-radius: 0; height: 38px; }
+  .fw-tabs button[aria-selected="true"] { color: var(--text); background: none; box-shadow: inset 0 -3px var(--accent); }
+  .fw-bar:has(#fwBar:empty), .fw-dock:has(#fwRunSlot:only-child:empty), .fw-dock:has(#fwBarR:empty) { display: none; }
+  .fw-bar .list-header { display: none; }
+  .fw-bar, .fw-tagbar { padding-block: 5px; }
+  .fw-tagbar::before { border-radius: 0; }
+  .fw-dock { grid-area: fw-dock; min-height: 48px; padding-block: 7px; align-items: center; gap: 6px 12px; }
+  .fw-dock::before { border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+  .fw-dock:has(.selbar)::before { background: var(--action-bg); }
+  #fwSel { min-width: 0; flex: 1 1 auto; }
+  #fwSel:empty { display: none; }
+  #fwSel .selbar { position: static; width: auto; min-height: 32px; margin: 0; padding: 0; justify-content: start; background: none; box-shadow: none; }
+  #fwSel .sel-actions { margin-left: auto; padding: 0; border: none; }
+  #fwSel .sel-actions button { background: var(--surface); border-color: var(--border); padding-inline: 9px; }
+  #fwSel .sel-actions button:hover { background: var(--field-bg); }
+  .head-folded .fw-dock {
+    visibility: visible;
+    opacity: 1;
+    transform: translateY(calc(var(--head-top) + var(--slim-h) + var(--fw-dock, 0px) - var(--head-h)));
+  }
+  .head-folded .fw-list { clip-path: inset(calc(var(--slim-h) + var(--fw-dock, 0px)) 0 0); scroll-padding-top: calc(var(--slim-h) + var(--fw-dock, 0px) + 8px); }
+  .fw-list:not(.fw-feed) { gap: 0; }
+  .fw-up { padding: 14px 10px; border-width: 0 0 1px; border-radius: 0; }
+  .fw-up .fw-foot-row { margin: 2px 0 0; }
+  #fwList .fw-up .tag-plus { visibility: visible; }
+  .fw-up .fw-titles { line-height: 1.65; }
+  .fw-right { align-items: stretch; }
+  .fw-right .star { align-self: stretch; width: auto; color: var(--text-2); font-size: 14px; }
+  .fw-right .star::after { content: "特别关注"; margin-left: 5px; font-size: var(--fs-xs); }
+  .fw-right .star.on { color: var(--warn); }
+  .fw-right [data-fw="retain"] { color: var(--bg); background: var(--text); }
+  .fw-right [data-unfollow] { margin-top: 4px; }
+  @media (max-width: 899px) {
+    .main.viewing { grid-template-areas: "head" "tabs" "bar" "tagbar" "fw-dock" "viewer"; }
+  }
+  @media (max-width: 760px) {
+    .fw-up { grid-template-columns: 40px minmax(0, 1fr); gap: 10px; }
+    .fw-avatar { width: 40px; height: 40px; }
+    .fw-right { grid-column: 1 / -1; flex-flow: row wrap; align-items: center; }
+    .fw-right [data-unfollow] { margin-top: 0; }
+    .fw-titles li { flex-wrap: wrap; gap: 0 6px; }
+  }
+}

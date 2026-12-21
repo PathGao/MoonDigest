@@ -244,6 +244,35 @@ async function until(targetId, expression, ms) {
     if (Date.now() > end) return false;
   }
 }
+async function workbenchWorks(t) {
+  const preview = await evaluate(t, `(() => {
+    document.querySelector('.wb-dock [data-wb="organize"]').click();
+    const input = document.querySelector("#wbInstruction");
+    input.value = "短的在前";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    document.querySelector('#wbDialog [data-wb="plan"]').click();
+    return true;
+  })()`);
+  if (preview !== true) return errors.push(`${step}: opening local preview: ${preview}`);
+  if (!(await until(t, `!!document.querySelector('#wbResult [data-wb="apply"]')`, 3000))) {
+    return errors.push(`${step}: no local preview: ${await evaluate(t, 'document.querySelector("#wbResult")?.textContent')}`);
+  }
+  const result = await evaluate(t, `(() => {
+    const find = sel => document.querySelector(sel);
+    const text = find("#wbResult").textContent;
+    if (!text.includes("本地筛选") || !text.includes("匹配 1 个视频")) return text;
+    find('#wbResult [data-wb="apply"]').click();
+    const discard = '#tagFilter [data-wb="discard"]';
+    if (find("#sortBox [data-sort]").value !== "dur" || !find(discard)) return "sort was not applied";
+    find(discard).click();
+    if (find(discard) || find("#sortBox [data-sort]").value !== "fav") return "sort was not cleared";
+    find('.wb-dock [data-head="select-all"]').click();
+    if (!find('.wb-dock .sel-actions [data-wb="organize"]') || !find('.wb-dock [data-wb="basket"]')) return "missing selection actions";
+    find('.wb-dock [data-head="clear-selected"]').click();
+    return !find(".wb-dock .selbar");
+  })()`);
+  if (result !== true) errors.push(`${step}: local filter and selection: ${result}`);
+}
 // The comments load once scrolled to, and the page above them still grows while the player loads, so every poll
 // scrolls again. B站 draws them in nested shadow roots.
 async function playerWorks(t) {
@@ -358,6 +387,7 @@ try {
     step = `${page} (seeded)`;
     const t = await open(`chrome-extension://${id}/${page}`, 0, true);
     if (!(await until(t, `!!document.querySelector(${JSON.stringify(count)})`, 10000))) errors.push(`${step}: the seeded data drew no ${count} (${String(await evaluate(t, "document.body.innerText")).replace(/\s+/g, " ").slice(0, 200)})`);
+    else if (page === "triage/triage.html") await workbenchWorks(t);
     await close(t);
   }
   await close(yt);

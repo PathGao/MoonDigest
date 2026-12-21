@@ -27,7 +27,8 @@ function renderTop() {
     removedOpt.hidden = !showRemoved;
   }
   renderFolderList();
-  renderFolderHead();
+  if (!S.wb || S.mediaId === REMOVED || !S.mediaId) renderFolderHead();
+  else el.biliBtn.hidden = !inFolderView() || !S.mid;
   renderTagButtons();
   renderStatus();
 }
@@ -36,6 +37,7 @@ function renderTop() {
 function renderFolderList() {
   const opts = el.folderSelect.options;
   if (!opts?.length) return;
+  if (S.wb) return wbSidebar();
   el.folderList.innerHTML = [...opts]
     .filter((o) => !o.hidden)
     .map((o) => {
@@ -101,6 +103,8 @@ function tick() {
 }
 
 function renderTabs() {
+  if (S.wb) $("wbFilter").hidden = S.mediaId === REMOVED;
+  if (S.wb && S.mediaId !== REMOVED) return wbTabs();
   const c = stageCounts();
   const tab = (key, label, cls, n) =>
     `<button type="button" role="tab" class="${cls}" data-tab="${key}" aria-selected="${S.tab === key}" aria-label="${label} ${n}">${label}<span class="count">${n}</span></button>`;
@@ -239,6 +243,7 @@ function renderListHeader(list) {
     const it = S.itemMap.get(b);
     if (!it || !inStage(it, t)) S.selected.delete(b);
   }
+  if (S.wb) wbSelection(list);
   const all = S.mediaId === ALL;
   // Search, row 3 or row 4 on: how many the tab lists.
   el.searchCount.textContent = UI.resultCount(S.query.trim() || statesOn(t) || tagRowOn(), list.length);
@@ -336,10 +341,11 @@ function renderListHeader(list) {
   // 全选 heads the right-hand buttons, so row 3's chips coming and going never move it. It acts on what is listed, in
   // 所有收藏夹 too (across its folders).
   html = UI.selectAllBox('data-head="select-all"', list.length, sel, MdgErrors.TEXT.noVideosListed) + (all ? loadAllLine() : "") + html;
-  el.classFilter.innerHTML = UI.labeledRow("状态", stateRowHtml(t));
+  el.classFilter.innerHTML = S.wb && S.mediaId !== REMOVED ? UI.aiRecentChip({ attrs: "data-airecent", xAttrs: "data-airecent-done", n: aiRecentSet().size, on: S.aiRecentFilter, who: "视频" }) : UI.labeledRow("状态", stateRowHtml(t));
   el.listHeader.innerHTML = `<div class="step-actions">${html}</div>`;
   // Its own slot outside the header's rows, so a folded header never hides it.
   el.favSel.innerHTML = S.selected.size ? UI.selbar({ label: "选中的视频", n: sel, hidden: S.selected.size - sel, clearAttrs: 'data-head="clear-selected"', acts: selActs }) : "";
+  if (S.wb) wbToolbar(list);
   shownPicked = sel || picked;
   renderTagButtons();
 }
@@ -401,6 +407,7 @@ function renderList() {
   if (MdgTyping.isComposing() && document.activeElement?.closest?.("[data-note]")) return void (listDeferred = true);
   listDeferred = false;
   const list = visibleItems();
+  if (!list.length) S.focused = pickAnchor = "";
   renderListHeader(list);
   const recent = S.mediaId === REMOVED && (!S.kindFilter || S.kindFilter === "unfav") ? recentUnfavHtml() : "";
   if (!S.items.length) {
@@ -440,13 +447,14 @@ function renderList() {
   const typing = document.activeElement?.closest?.("[data-note]");
   const caret = typing && [typing.closest(".card").dataset.bvid, typing.selectionStart, typing.selectionEnd];
   const restore = UI.keepScroll(el.list, ".card[data-bvid]");
+  const rows = S.wb && S.mediaId !== REMOVED ? wbRows(list) : list;
   el.list.innerHTML =
-    list
+    rows
       .map((it, i) => {
         const head = failed && i === list.length - failed ? failedHead : "";
         return head + cardHtml(it, expanded, marked.has(it.bvid) ? word : "");
       })
-      .join("") + recent;
+      .join("") + (rows.length < list.length ? wbMore(list.length - rows.length) : "") + recent;
   restore();
   if (caret) {
     const box = el.list.querySelector(`.card[data-bvid="${CSS.escape(caret[0])}"] [data-note]`);
@@ -496,6 +504,23 @@ function cardHtml(it, expanded, mark) {
   if (b === S.viewing) cls.push("playing");
 
   const removed = S.mediaId === REMOVED;
+  const waiting = waitingWhy(b); // the B站 write it waits for
+  const note = S.notes[b]?.text || "";
+  const noteHtml =
+    note || S.noteOpen.has(b)
+      ? `<textarea class="note" name="videoNote" data-note rows="1" placeholder="${MdgErrors.TEXT.notePlaceholder}" aria-label="备注">${esc(note)}</textarea>`
+      : "";
+  const failed = v.failed
+    ? `<span class="fail-text">${ANALYSIS_FAILED}：${esc(v.failed)}</span><button type="button" data-act="retry" aria-label="重试分析"${UI.reasonAttrs(aiBusyReason())}>${AI_SPARK}${MdgErrors.LABEL.retry}</button>`
+    : "";
+  const chips = tagIdsOf(b)
+    .map((id) => tagById(id))
+    .map((t) => UI.cardTagChip(t))
+    .join("");
+
+  if (S.wb && !removed) {
+    return card4Html(it, { cls, v, mark, chips, noteHtml, failed, waiting, inBasket });
+  }
   const basketBtn = inBasket
     ? `<button type="button" data-act="basket" class="on" aria-label="已在待播，点一下移除 (E)" title="已在待播，点一下移除">✓ 待播</button>`
     : `<button type="button" data-act="basket" aria-label="加入待播 (E)" title="加入待播">+ 待播<kbd class="key">E</kbd></button>`;
@@ -508,22 +533,8 @@ function cardHtml(it, expanded, mark) {
   // The button matching the AI's verdict leads; the other stays plain.
   const keepCls = !decision && v.verdict === "keep" ? "ok solid" : "";
   const unfavCls = !decision && v.verdict === "drop" ? "danger solid" : "";
-  const waiting = waitingWhy(b); // the B站 write it waits for
-  const note = S.notes[b]?.text || "";
-  const noteHtml =
-    note || S.noteOpen.has(b)
-      ? `<textarea class="note" name="videoNote" data-note rows="1" placeholder="${MdgErrors.TEXT.notePlaceholder}" aria-label="备注">${esc(note)}</textarea>`
-      : "";
-  const failed = v.failed
-    ? `<span class="fail-text">${ANALYSIS_FAILED}：${esc(v.failed)}</span><button type="button" data-act="retry" aria-label="重试分析"${UI.reasonAttrs(aiBusyReason())}>${AI_SPARK}${MdgErrors.LABEL.retry}</button>`
-    : "";
   const step = cardStep(it);
   const stepBtn = step ? `<button type="button" data-act="ai-step" aria-label="${CARD_STEP[step]}"${UI.reasonAttrs(aiBusyReason())}>${AI_SPARK}${CARD_STEP[step]}</button>` : "";
-
-  const chips = tagIdsOf(b)
-    .map((id) => tagById(id))
-    .map((t) => UI.cardTagChip(t))
-    .join("");
 
   const body = [];
   if (done && a.oneLiner) body.push(`<p class="oneliner">${esc(a.oneLiner)}</p>`);
@@ -590,6 +601,7 @@ function moveFocus(delta) {
   const cards = [...el.list.querySelectorAll(".card")];
   if (!cards.length) return;
   const i = cards.findIndex((c) => c.dataset.bvid === S.focused);
+  if (S.wb && delta > 0 && i === cards.length - 1 && wbAppend()) return moveFocus(delta);
   const next = Math.max(0, Math.min(cards.length - 1, (i < 0 ? 0 : i + delta)));
   setFocus(cards[next].dataset.bvid);
 }
@@ -601,6 +613,10 @@ function advanceFrom(bvid, before) {
   const next =
     before.slice(i + 1).find((it) => now.has(it.bvid) && !isProcessed(it.bvid)) ||
     visibleItems().find((it) => !isProcessed(it.bvid));
+  if (next && S.wb && !el.list.querySelector(`.card[data-bvid="${CSS.escape(next.bvid)}"]`)) {
+    S.focused = next.bvid;
+    renderList();
+  }
   if (next) setFocus(next.bvid);
   else setFocus(S.focused, true);
 }

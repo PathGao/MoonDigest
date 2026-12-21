@@ -89,6 +89,7 @@ const ENTRIES = {
   "triage/fav-base.js": "分拣台 收藏夹",
   "triage/fav-export.js": "分拣台 收藏夹",
   "triage/fav-folders.js": "分拣台 收藏夹",
+  "triage/workbench.js": "分拣台 收藏夹",
   "triage/fav-page.js": "分拣台 收藏夹",
   "triage/fav-render.js": "分拣台 收藏夹",
   "triage/fav-tags.js": "分拣台 收藏夹",

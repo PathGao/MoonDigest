@@ -1,0 +1,68 @@
+body.workbench:not(.follow-mode) #list:has(> .video-row) { container-type: inline-size; gap: 0; }
+#list .video-row {
+  grid-template-columns: 184px minmax(0, 1fr) 150px;
+  align-items: start;
+  gap: 20px;
+  padding: 16px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  outline-offset: -2px;
+}
+#list .video-row.selected.focused { border-left: 4px solid var(--link); padding-left: 6px; }
+.video-row .cover-wrap, .video-compare .cover-wrap { aspect-ratio: 16 / 9; }
+.video-row .chips { gap: 5px; margin-top: 8px; }
+.video-row .chips button { height: auto; min-height: 22px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; font-size: var(--fs-xs); padding: 1px 5px; }
+.video-row .chips .card-tag { border: 0; border-radius: 5px; background: color-mix(in srgb, var(--c) 12%, var(--surface)); }
+.video-row .card-body { gap: 4px; overflow-wrap: anywhere; }
+.video-row .title { font-size: 17px; font-weight: 600; }
+.video-row .meta, .video-compare .meta { color: var(--text-2); }
+.video-row .oneliner { color: var(--text); font-size: var(--fs-md); line-height: 1.6; }
+.video-row .video-intro { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--text-2); }
+.video-row .verdict-row, .card-links { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; }
+.video-row .verdict-row { margin-top: 3px; font-weight: 600; }
+.video-row .verdict-row .reason { flex: 0 1 auto; padding-left: 10px; border-left: 1px solid var(--border); font-weight: 400; }
+.video-row .keep { color: var(--ok); }
+.video-row .drop { color: var(--danger); }
+.video-row .unsure { color: var(--warn); }
+.video-row .none { color: var(--text-2); font-weight: 400; }
+.video-row .note { margin-top: 2px; max-width: none; background: var(--warn-bg); }
+.video-row .points, .video-compare .points { line-height: 1.7; font-size: var(--fs-sm); }
+.card-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.card-links button, .card-choices button, .video-compare section button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.card-links button { height: 24px; padding: 0; }
+.card-links button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.card-choices { display: grid; gap: 8px; }
+.card-choices > button, .video-compare section button { height: 33px; }
+:is(.video-compare, .card-choices) button.suggested { background: var(--text); color: var(--surface); border-color: var(--text); }
+:is(.video-compare, .card-choices) button.suggested:hover { background: var(--text-2); }
+.card-choices button.kept { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-border); }
+.card-choices button[data-act="unfav"]:hover { background: var(--danger-bg); color: var(--danger); }
+.card-tools { display: flex; gap: 3px; margin-top: 2px; }
+.card-tools button { flex: 1; flex-direction: column; padding: 4px 2px; height: 44px; gap: 3px; font-size: var(--fs-xs); }
+.card-tools button.on { background: var(--action-bg); color: var(--link-hover); }
+@container (width < 960px) {
+  #list .video-row { grid-template-columns: 150px minmax(0, 1fr) 126px; gap: 12px; }
+}
+@container (width < 650px) {
+  #list .video-row { grid-template-columns: min(30%, 128px) minmax(0, 1fr); }
+  .video-row .title { font-size: var(--fs-lg); }
+  .card-choices { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; }
+  .card-tools { margin: 0 0 0 auto; }
+  .card-tools button { min-width: 40px; }
+}
+
+dialog.video-compare { width: min(780px, calc(100% - 32px)); padding: 22px; }
+.video-compare form { flex-direction: row; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+.video-compare h2 { font-size: 19px; margin: 0; }
+.compare-grid { display: grid; grid-auto-flow: column; grid-auto-columns: calc(50% - 10px); gap: 9px 20px; overflow-x: auto; padding: 3px 3px 10px; }
+.compare-grid section { display: grid; grid-row: span 6; grid-template-rows: subgrid; align-items: start; justify-items: start; overflow-wrap: anywhere; }
+.compare-grid .cover-wrap { max-width: 240px; }
+.video-compare h3 { font-size: var(--fs-lg); margin: 0; }
+.video-compare .badge { display: inline-block; margin-left: 6px; }
+.video-compare p { margin: 0; line-height: 1.6; white-space: pre-line; }
+.video-compare ol:empty { display: none; }
+.video-compare section button { grid-row: 6; align-self: end; }
+@media (max-width: 600px) {
+  .compare-grid { grid-auto-flow: row; grid-template-columns: 100%; row-gap: 10px; }
+}

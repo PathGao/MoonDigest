@@ -76,7 +76,7 @@
   // How many followed UP 主 a group has on B站, the 已注销 and 投稿已清空 too (the sidebar's count leaves them out).
   const groupMembers = (D, id) => (D.list?.list || []).filter((m) => inGroupId(m, D, id)).length;
   // Every left-column id: the sidebar is scope only (tags are row 3 and row 4).
-  const sideIds = (D) => ["all", "g:0", `g:${SPECIAL}`, ...(D.groups || []).map((g) => `g:${g.id}`), "out"];
+  const sideIds = (D, workbench = false) => [...(workbench ? ["pending", "kept"] : []), "all", "g:0", `g:${SPECIAL}`, ...(D.groups || []).map((g) => `g:${g.id}`), "out"];
 
   // 已出分拣范围, as 收藏夹's: why an UP left the list, its row-2 tab. gone = 已取消关注 (a record, no longer followed);
   // closed and cleared are still followed on B站 but have nothing to sort: the account is gone, or no video is left.
@@ -119,12 +119,29 @@
   const tagPass = (ids, f, skip = "") =>
     (skip === "tagged" || skip === "tagrow" || !f.tagState || (ids.length > 0) === (f.tagState === "tagged")) && (skip === "tags" || skip === "tagrow" || [...(f.tags || [])].every((id) => ids.includes(id)));
 
+  // A new follow of the same UP has a new time. A stale card (or its undo) must not change that decision.
+  const followedAt = (list, mid) => list?.followTime?.[mid] || 0;
+  const retained = (D, mid) => D.retained?.[mid] === followedAt(D.list, mid);
+  function retainPatch(D, candidates, keep) {
+    const live = new Set(D.list?.list);
+    const next = { ...D.retained };
+    const changed = [];
+    for (const [mid, at] of candidates) {
+      if (!live.has(mid) || followedAt(D.list, mid) !== at || retained(D, mid) === keep) continue;
+      if (keep) next[mid] = at;
+      else delete next[mid];
+      changed.push([mid, at]);
+    }
+    return { next, changed };
+  }
+
   // The UPs of a left-column item, before 更新状态 / search: the follow list without 已出分拣范围; that item is the
   // unfollowed (newest first), then the followed that are closed or cleared.
   function sideMids(D, rows, side) {
     const followed = (D.list?.list || []).filter((m) => rows.has(m));
     if (side === "out") return [...Object.keys(D.gone || {}).sort((a, b) => (D.gone[b].at || 0) - (D.gone[a].at || 0)), ...followed.filter((m) => outKind(rows.get(m)))];
     const list = followed.filter((m) => !outKind(rows.get(m)));
+    if (side === "pending" || side === "kept") return list.filter((mid) => retained(D, mid) === (side === "kept"));
     if (groupId(side) != null) return list.filter((m) => inGroup(m, D, side));
     return list;
   }
@@ -213,6 +230,7 @@
   function feedMatch(it, D, side) {
     if (side === "all") return true;
     if (side === "out") return false;
+    if (side === "pending" || side === "kept") return retained(D, it.mid) === (side === "kept");
     if (groupId(side) != null) return inGroup(it.mid, D, side);
     return true;
   }
@@ -354,5 +372,5 @@
     };
   }
 
-  globalThis.FollowCore = { DAY, ALL, STATUS, followStatus, recentTitles, liveTags, upRow, SPECIAL, groupId, groupsOf, groupName, groupNames, groupMembers, sideIds, SOURCE, OUT_KINDS, outKind, groupMoveLabel, regrouped, groupCalls, groupTargets, sideMids, searchWords, hasWords, visibleUps, SORTS, OUT_SORTS, SORT_DIR, dirLabel, mergeFeed, FEED_SORTS, shuffled, feedOrdered, feedMatch, feedPass, feedCounts, feedList, feedLeaving, stepIn, normAi, followAiSettings, aiRequests, settingsProblem, normDays, keptOrder, SYNC_STEPS, syncJob, syncTo, syncing, syncFinished, viewRecord, latestBvid, aiBlocked, withAllowRemove, favUpMid, playingMid, unknownLast, aiBare, syncView };
+  globalThis.FollowCore = { DAY, ALL, STATUS, followStatus, recentTitles, liveTags, upRow, SPECIAL, groupId, groupsOf, groupName, groupNames, groupMembers, retained, retainPatch, sideIds, SOURCE, OUT_KINDS, outKind, groupMoveLabel, regrouped, groupCalls, groupTargets, sideMids, searchWords, hasWords, visibleUps, SORTS, OUT_SORTS, SORT_DIR, dirLabel, mergeFeed, FEED_SORTS, shuffled, feedOrdered, feedMatch, feedPass, feedCounts, feedList, feedLeaving, stepIn, normAi, followAiSettings, aiRequests, settingsProblem, normDays, keptOrder, SYNC_STEPS, syncJob, syncTo, syncing, syncFinished, viewRecord, latestBvid, aiBlocked, withAllowRemove, favUpMid, playingMid, unknownLast, aiBare, syncView };
 })();

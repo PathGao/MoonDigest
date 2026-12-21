@@ -1,0 +1,78 @@
+.wb-classic { margin-left: auto; color: var(--text-2); font-size: var(--fs-xs); text-decoration: none; }
+.wb-classic:hover { text-decoration: underline; }
+.wb-classic + #helpBtn { margin-left: 0; }
+body.workbench:not(.follow-mode) {
+  #main { grid-template-rows: auto auto auto auto auto minmax(0,1fr); grid-template-areas: "head" "tabs" "bar" "tagbar" "dock" "list"; background: var(--surface); }
+  #main.viewing { grid-template-areas: "head head" "tabs tabs" "bar bar" "tagbar tagbar" "dock dock" "list viewer"; }
+  #favSide { background: var(--bg); }
+  #folderList .side-head { margin: 9px 0 3px; }
+  #folderList .side-item { min-height: 36px; padding-block: 6px; font-size: var(--fs-md); }
+  #folderList .side-item.on { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+  #folderList .side-count { font-variant-numeric: tabular-nums; }
+  #folderList .folder-thumb { width: 32px; height: 20px; }
+  :is(.tabrow, .stagebar, .tagbar, .folder-head) { background: var(--surface); padding-inline: 0; }
+  :is(.tabrow, .stagebar, .tagbar, .folder-head)::before { border: 0; border-radius: 0; }
+  #main > .tabrow { border-bottom: 1px solid var(--border); column-gap: 8px; }
+  #main > .tabrow .head-toggle { margin: 0; }
+  .folder-head { min-height: 50px; gap: 8px; flex-wrap: wrap; }
+  .folder-info { flex: 1; }
+  .folder-title { font-size: 22px; }
+  .folder-title .title-count { font-size: 15px; font-variant-numeric: tabular-nums; }
+  #tabs { gap: 12px; }
+  #tabs [data-wb] { color: var(--text-2); height: 40px; padding: 0 3px; border-radius: 0; font-size: var(--fs-md); }
+  #tabs [aria-selected="true"] { color: var(--text); background: none; box-shadow: inset 0 -3px var(--accent); }
+  #tabs .count { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+  #stagebar:has(#classFilter:empty) { display: none; }
+  #tagbar { align-items: center; color: var(--text-2); padding: 2px 0; font-size: var(--fs-xs); }
+  #tagFilter:not(:has(.row-label)) { padding: 0; max-height: 90px; overflow: auto; }
+  #tagFilter [data-wb] { white-space: normal; text-align: start; height: auto; min-height: 26px; overflow-wrap: anywhere; }
+  .wb-dock { grid-area: dock; align-items: center; min-height: 50px; border-block: 1px solid var(--border); gap: 6px; }
+  .wb-dock:has(.selbar) { background: var(--action-bg); }
+  .wb-dock::before { content: none; }
+  #favSel, #listHeader, .wb-dock .step-actions { display: contents; }
+  #favSel .selbar { position: static; flex: 1; width: auto; min-height: 30px; padding: 0; justify-content: flex-start; background: none; box-shadow: none; font-size: var(--fs-sm); }
+  #favSel .sel-actions { margin-left: auto; padding: 0; border: 0; }
+  #favSel .sel-actions button, .wb-dock [data-wb] { height: 30px; background: var(--surface); border: 1px solid var(--border-strong); padding-inline: 10px; }
+  #favSel .sel-actions button:hover, .wb-dock [data-wb]:hover { background: var(--field-bg); }
+  .wb-dock:not(:has(.selbar)) .sel-all { margin-right: auto; }
+  .head-folded .wb-dock { visibility: visible; opacity: 1; transform: translateY(calc(var(--head-top) + var(--slim-h) + var(--wb-dock) - var(--head-h))); }
+  .head-folded #list { clip-path: inset(calc(var(--slim-h) + var(--wb-dock)) 0 0); scroll-padding-top: calc(var(--slim-h) + var(--wb-dock) + 8px); }
+  .head-folded .viewer { margin-top: calc(var(--slim-h) + var(--wb-dock)); }
+  #main.head-scrolled .wb-dock { box-shadow: var(--shadow-float); }
+  #main .activity .in-row3 { display: inline-flex; }
+  #basket { margin-bottom: 12px; }
+  #basket.collapsed { margin-right: 170px; }
+  #list { padding-top: calc(var(--head-h, 0px) - var(--head-top)); }
+  #list [data-wb="more"] { align-self: center; flex: none; margin: 10px; }
+  @media (max-width: 1230px) {
+    #main > .tabrow { flex-wrap: wrap; }
+    #favRowTools { margin-left: auto; max-width: 100%; }
+    #tabs { overflow-x: auto; gap: 8px; }
+    #tabs button { flex: none; }
+  }
+  @media (max-width: 760px) {
+    #basket.collapsed { margin-right: 8px; }
+    #favRowTools .search { min-width: 100px; flex: 1; }
+    .wb-dock { max-height: 30vh; overflow-y: auto; }
+    #favSel .selbar { flex-basis: 240px; }
+  }
+}
+#wbDialog { width: min(540px, 92vw); padding: 20px; max-height: 85vh; overflow: auto; }
+#wbDialog header, #wbDialog label, #wbDialog footer, .wb-commands { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+#wbDialog header, #wbDialog label { justify-content: space-between; }
+#wbDialog h2 { margin: 0; font-size: 18px; }
+#wbDialog p { font-size: var(--fs-sm); color: var(--text-2); line-height: 1.65; white-space: pre-wrap; }
+#wbDialog textarea { display: block; box-sizing: border-box; padding: 10px; width: 100%; resize: vertical; }
+#wbDialog footer { justify-content: flex-end; }
+#wbResult { overflow-wrap: anywhere; }
+#wbResult:not(:empty) { border-top: 1px solid var(--border); padding-top: 12px; }
+#wbCommand:not([hidden]) { display: flex; align-items: center; flex: 1 1 280px; max-width: 640px; gap: 8px; min-width: 0; }
+#wbQuery { flex: 1; min-width: 0; padding: 5px 10px; background: var(--field-bg); color: var(--text); border: 1px solid var(--border); border-radius: 7px; }
+#wbCommand button { height: 30px; flex: none; }
+#wbDialog select { max-width: min(65vw, 340px); }
+#wbDialog details { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; }
+#wbDialog summary { cursor: pointer; font-weight: 500; }
+#wbDialog .wb-commands button { min-height: 32px; height: auto; white-space: normal; }
+@media (max-width: 680px) {
+  #wbCommand { order: 1; flex-basis: 100%; }
+}

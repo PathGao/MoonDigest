@@ -268,7 +268,7 @@ async function buildBackup() {
   // 关注's own data (UP tags, who has which, 已取消关注, the last AI batch); its copies of B站 data come back on 刷新.
   out.follow = {};
   const fw = MdgLimits.followShort(all);
-  for (const k of ["tags", "tag_map", "unfollowed", "ai_recent", "ai_history"]) if (fw[k] !== undefined) out.follow[k] = fw[k];
+  for (const k of ["tags", "tag_map", "unfollowed", "retained", "ai_recent", "ai_history"]) if (fw[k] !== undefined) out.follow[k] = fw[k];
   return out;
 }
 

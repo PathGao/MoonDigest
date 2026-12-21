@@ -136,6 +136,7 @@ const S = {
   tab: "none",
   classFilter: { none: "all", coarse: "all", fine: "all", read: "all" }, // each tab's one pick of 已保留 / 待决定 / an AI verdict; a folder switch resets them
   tagFilter: new Set(),
+  wb: null,
   query: "",
   focused: "",
   selected: new Set(),
@@ -607,6 +608,7 @@ const isDup = (it) => it.folders?.length > 1;
 // its tab, never skipped.
 const ROW4 = new Set(["tagged", "tags"]);
 function passFilter(it, skip = "") {
+  if (S.wb && !wbMatches(it)) return false;
   const on = (g) => skip !== g && !(skip === (ROW4.has(g) ? "tagrow" : "states"));
   if (on("dup") && S.dupFilter && !isDup(it)) return false;
   if (on("seen") && S.finishedFilter && !isFinished(it)) return false;
@@ -663,6 +665,8 @@ const unsureFirst = (it) => {
 const SORTS = { fav: "收藏时间", pub: "发布时间", play: "播放量", dur: "时长", title: "标题" };
 const SORT_DIR = { fav: "desc", pub: "desc", play: "desc", dur: "desc", title: "asc" };
 const sortOf = (id = S.mediaId) => {
+  const order = S.wb?.sort;
+  if (order && id === S.mediaId) return { sort: ["new", "old"].includes(order) ? "fav" : "dur", dir: ["new", "long"].includes(order) ? "desc" : "asc" };
   const s = S.sortBy?.[id];
   return SORTS[s?.sort] ? { sort: s.sort, dir: s.dir === "asc" || s.dir === "desc" ? s.dir : SORT_DIR[s.sort] } : { sort: "fav", dir: "desc" };
 };
@@ -692,6 +696,7 @@ function renderSort() {
   }
 }
 function setSort(sort, dir) {
+  if (S.wb) S.wb.sort = "";
   S.sortBy = { ...S.sortBy, [String(S.mediaId)]: { sort, dir } };
   storeSet(K.sort, S.sortBy);
   el.list.scrollTop = 0; // as a new filter: from the first card
@@ -701,6 +706,7 @@ function setSort(sort, dir) {
 // 粗看完成 lists the batch the button will send (or is sending) first, then 拿不准 / low confidence, failed cards last.
 // Within that, and in every other tab, cards follow the folder's sort.
 function visibleItems() {
+  if (S.wb && S.mediaId === ALL && sortOf().sort === "fav") return wbSorted(S.items.filter((it) => inTab(it, S.tab) && passFilter(it)), sortOf().dir === "desc" ? "new" : "old");
   const list = sortItems(S.items.filter((it) => inTab(it, S.tab) && passFilter(it)), sortOf().sort, sortOf().dir);
   // 未分析 lists the failed 粗看 cards last.
   if (S.tab === "none") return list.sort((x, y) => failedCoarse(x) - failedCoarse(y));

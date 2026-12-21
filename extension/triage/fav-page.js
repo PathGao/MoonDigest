@@ -36,6 +36,7 @@ async function init() {
   }
 }
 async function start() {
+  if (!new URLSearchParams(location.search).has("classic")) startWorkbench();
   UI.fillSetRows(document);
   UI.clampNumbers(document);
   bindEvents();
@@ -340,7 +341,7 @@ function bindEvents() {
     const { sort, dir } = sortOf();
     setSort(sort, dir === "asc" ? "desc" : "asc");
   });
-  el.folderSelect.addEventListener("change", () => openFolder(el.folderSelect.value));
+  el.folderSelect.addEventListener("change", () => { if (!el.folderSelect.value.startsWith("wb:")) openFolder(el.folderSelect.value); });
   // A cover that fails to load leaves the colored tint behind it.
   for (const box of [el.folderList, el.folderHead]) box.addEventListener("error", (e) => e.target.remove?.(), true);
   el.folderList.addEventListener("click", (e) => {
@@ -380,6 +381,7 @@ function bindEvents() {
     }
   });
   UI.bindSearch(el.searchInput, (q) => {
+    if (S.wb) S.wb.limit = WB_LIMIT;
     S.query = q;
     // A search that hides the focused card starts the focus at the top.
     const f = S.itemMap.get(S.focused);
@@ -468,7 +470,7 @@ function bindEvents() {
     }
   };
   // listHeader is inside stagebar; binding both would handle one bubbling click twice.
-  el.stagebar.addEventListener("click", onHeadClick);
+  (S.wb ? el.listHeader : el.stagebar).addEventListener("click", onHeadClick);
   el.favSel.addEventListener("click", onHeadClick);
   el.activity.addEventListener("click", onHeadClick);
 
@@ -812,6 +814,9 @@ function cardAction(act, bvid) {
   else if (act === "tag") openPicker(bvid, `.card[data-bvid="${CSS.escape(bvid)}"] [data-act="tag"]`);
   else if (act === "basket") toggleBasket(bvid);
   else if (act === "retry") retry(bvid);
+  else if (act === "unkeep") unkeepOne(bvid);
+  else if (act === "compare") openComparison([it, ...workbenchPeers(it)]);
+  else if (act === "points") toggleCardPoints(bvid);
   else if (act === "ai-step") runCardStep(bvid);
   else if (act === "note") {
     S.noteOpen.add(bvid);
@@ -864,7 +869,7 @@ function onKey(e) {
   // 已出分拣范围 has no 保留 / 取消收藏 / 标签; 待播, 问 AI, X, O / Enter (play, like a title click) and U work there
   // (X picks for 清理 and 收藏到).
   else if (S.mediaId === REMOVED && !["e", "q", "x", "o", "Enter"].includes(key)) return;
-  else if (cardKeys[key] && S.focused) cardAction(cardKeys[key], S.focused);
+  else if (cardKeys[key] && S.focused && (!S.wb || el.list.querySelector(`.card[data-bvid="${CSS.escape(S.focused)}"]`))) cardAction(cardKeys[key], S.focused);
   else return;
   e.preventDefault();
 }

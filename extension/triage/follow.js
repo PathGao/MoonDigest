@@ -9,7 +9,7 @@ import "./triage.js"; // runs first: it starts 收藏夹 (fav-*.js), which gives
 // 关注's pure functions: follow-core.js (FollowCore), loaded before this module.
 const {
   ALL, STATUS, liveTags, upRow, SPECIAL, groupId, groupsOf, groupName, groupNames, groupMembers,
-  sideIds, SOURCE, OUT_KINDS, outKind, groupMoveLabel, regrouped, groupCalls, groupTargets, sideMids, visibleUps,
+  retained, retainPatch, sideIds, SOURCE, OUT_KINDS, outKind, groupMoveLabel, regrouped, groupCalls, groupTargets, sideMids, visibleUps,
   SORTS, OUT_SORTS, SORT_DIR, dirLabel, mergeFeed, FEED_SORTS, feedOrdered, feedCounts, feedList, feedLeaving,
   stepIn, normAi, followAiSettings, aiRequests, settingsProblem, normDays,
   keptOrder, syncJob, syncing, syncFinished, viewRecord, latestBvid, aiBlocked, withAllowRemove, favUpMid, playingMid, unknownLast, aiBare,
@@ -25,7 +25,8 @@ const { esc, fmtDate, fmtAgo, fmtDuration, fmtCount, plainClick, img } = UI;
 const CSV_HINT = "名字、标签、更新状态、最后投稿、粉丝数";
 const { GROUP_NAME_MAX } = TriageUi;
 // The follow_* keys the page draws from, by short name (MdgLimits.KEYS.follow).
-const KEYS = ["list", "people", "last", "last_wip", "content", "tags", "tag_map", "unfollowed", "jobs", "ai_recent", "stats", "groups"];
+const workbench = document.body.classList.contains("workbench");
+const KEYS = ["list", ...(workbench ? ["retained"] : []), "people", "last", "last_wip", "content", "tags", "tag_map", "unfollowed", "jobs", "ai_recent", "stats", "groups"];
 const VIEW_KEY = MdgLimits.KEYS.follow("view"); // { mode: "fav" | "follow", tab: "ups" | "feed", sort, dir, fsort, side }
 const saveView = () => T.store({ [VIEW_KEY]: viewRecord(F) });
 const AI_HISTORY_KEY = MdgLimits.KEYS.follow("ai_history");
@@ -56,7 +57,7 @@ const cfg = { slowDays: UI.numSetting("slowDays"), deadDays: UI.numSetting("dead
 const F = {
   mode: "fav",
   tab: "ups",
-  side: "all",
+  side: workbench ? "pending" : "all",
   status: "",
   kind: "", // 已出分拣范围's tab: "" (全部) | "gone" | "closed" | "cleared"
   outSort: { sort: "left", dir: "desc" }, // 已出分拣范围's own sort (OUT_SORTS), not remembered
@@ -109,6 +110,13 @@ main.innerHTML = `
   <div id="fwList" class="fw-list" aria-label="UP 主"></div>
   <div id="fwSel"></div>`;
 // Both modes' rows exist from here on (收藏夹's are in triage.html), so the shared header fold starts here.
+if (workbench) {
+  const dock = document.createElement("div");
+  dock.className = "stagebar fw-dock";
+  $("fwList").before(dock);
+  dock.append($("fwBarR"), $("fwSel"));
+  new ResizeObserver(() => $("main").style.setProperty("--fw-dock", dock.offsetHeight + "px")).observe(dock);
+}
 const headSync = UI.headFold($("main"));
 const SYNC = { pill: $("fwSyncViewBtn"), notice: $("fwSyncNotice"), text: $("fwSyncText"), detail: $("fwSyncDetail"), close: $("fwSyncCloseBtn") };
 UI.bindSync(SYNC);
@@ -119,9 +127,13 @@ sideSlot.className = "fw-side-slot";
 $("folderSelect").after(sideSlot);
 
 // ---------- data ----------
+let loadGeneration = 0;
 async function load() {
+  const generation = ++loadGeneration;
   const got = await MdgLimits.followGet([...KEYS, "ai_proposal", "hold"]);
+  if (generation !== loadGeneration) return;
   D = {
+    retained: got.retained || {},
     list: got.list || null,
     people: got.people || {},
     last: UI.withFeedInProgress(got.last, got.last_wip),
@@ -139,6 +151,16 @@ async function load() {
   // An AI 打标签 proposal waiting for 应用 survives a reload; the one in memory (maybe edited on the review page) wins.
   if (!AI.proposal && !aiRunning()) AI.proposal = got.ai_proposal || null;
   derive();
+  if (!workbench) return;
+  const { seenShow } = await chrome.storage.sync.get({ seenShow: null });
+  if (generation !== loadGeneration || !MdgSettings.seenOn(seenShow)) return;
+  const keys = new Set();
+  for (const u of rows.values()) for (const v of u.titles) if (v.bvid) keys.add(MdgLimits.KEYS.seen(v.bvid));
+  const history = await chrome.storage.local.get([...keys]);
+  if (generation === loadGeneration) {
+    D.history = history;
+    D.watchKeys = keys;
+  }
 }
 // 关注's data, read once: on entering 关注, or for the 收藏夹 player's 「UP 标签」 line. F.loaded holds the read.
 const ensureLoaded = () => (F.loaded ||= load());
@@ -146,7 +168,7 @@ function derive() {
   const now = nowSec();
   rows = new Map();
   for (const mid of [...(D.list?.list || []), ...Object.keys(D.gone)]) if (!rows.has(mid)) rows.set(mid, upRow(mid, D, now, cfg));
-  if (!sideIds(D).includes(F.side)) F.side = "all";
+  if (!sideIds(D, workbench).includes(F.side)) F.side = "all";
   for (const id of [...F.tags]) if (!D.tags.some((t) => t.id === id)) F.tags.delete(id);
   if (!D.recent?.mids?.length) F.recentFilter = false;
   // A proposal naming a deleted tag no longer fits; it is dropped rather than applied.
@@ -252,9 +274,45 @@ async function untagGone(mid, id, name) {
   toast(UI.untagged(name));
 }
 
+async function updateRetained(candidates, keep) {
+  let changed = [];
+  try {
+    await MdgLimits.updateFollow(["list", "retained"], (stored) => {
+      const patch = retainPatch(stored, candidates, keep);
+      changed = patch.changed;
+      return changed.length ? { retained: patch.next } : null;
+    });
+  } catch (e) {
+    toast(`保留关注标记保存失败：${e.message}`);
+    return false;
+  }
+  await load();
+  render();
+  return changed;
+}
+
+async function markReviewed(mids, keep) {
+  const candidates = mids.filter((m) => rows.has(m)).map((m) => [m, rows.get(m).followed]);
+  const changed = await updateRetained(candidates, keep);
+  if (!changed) return;
+  if (!changed.length) return toast("关注状态已变化，没有修改");
+  const label = keep ? "保留关注" : "移回待评估";
+  T.pushUndo({
+    kind: "mode",
+    ask: changed.length > 1 ? [`撤销${changed.length} 个 UP 主的「${label}」标记？`, "<p>仅恢复本地标记，不改 B站 关注。</p>"] : null,
+    undo: async () => {
+      const restored = await updateRetained(changed, !keep);
+      return restored && (restored.length ? `已撤销：${label} ${restored.length} 个` : "关注状态已变化，没有修改");
+    }
+  });
+  toast(`${label} ${changed.length} 个，仅在本地标记，按 U 撤销`);
+}
+
 // ---------- mode ----------
+let modeGeneration = 0;
 async function setMode(mode, save = true) {
   if (mode === F.mode) return;
+  const generation = ++modeGeneration;
   TagPicker.close();
   if (T.viewing()) T.closeViewer();
   F.mode = mode;
@@ -265,6 +323,7 @@ async function setMode(mode, save = true) {
   for (const b of document.querySelectorAll("#modeSwitch [data-mode]")) b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
   if (save) saveView();
   if (on) await ensureLoaded();
+  if (generation !== modeGeneration) return;
   if (on) feedOnEnter();
   // One feed page (cached a few minutes in the worker) brings posts made since the last 刷新 into 最后投稿.
   if (on) send({ type: "follow-feed", offset: "" }).catch(() => {});
@@ -298,7 +357,7 @@ function render() {
 }
 
 // The sidebar is scope only: 全部 · B站's 关注分组 (默认分组, ★ 特别关注, your own) · 已出分拣范围 (tags are rows 3 and 4).
-const sideLabel = (id) => (id === "all" ? ALL : id === "out" ? UI.removedName : groupName(groupId(id), D));
+const sideLabel = (id) => ({ pending: "待评估", kept: "保留关注", all: workbench ? "全部关注" : ALL, out: UI.removedName })[id] || groupName(groupId(id), D);
 const sideCount = (id) => sideMids(D, rows, id).length;
 // The sort the list and its control use: 已出分拣范围's own, else the UP 主 list's.
 const sortState = () => (F.side === "out" ? F.outSort : F);
@@ -306,8 +365,9 @@ const OUT_TIP = "不在关注分拣里、但 MoonDigest 还留着信息的 UP �
 const STAR = '<span class="star-mark" aria-hidden="true">★</span>';
 function renderSide() {
   const item = (id) => UI.sideItem({ attrs: `data-side="${esc(id)}"`, label: sideLabel(id), count: sideCount(id), on: F.side === id, pre: id === `g:${SPECIAL}` ? STAR : "" });
-  const ids = sideIds(D);
-  side.innerHTML = `<div class="side-head">关注分组</div><div class="folder-list">${ids.slice(0, -1).map(item).join("")}</div>
+  const ids = sideIds(D, workbench);
+  const workspace = workbench ? `<div class="side-head">关注管理</div>${ids.slice(0, 3).map(item).join("")}<hr>` : "";
+  side.innerHTML = `${workspace}<div class="side-head">关注分组</div><div class="folder-list">${ids.slice(workbench ? 3 : 0, -1).map(item).join("")}</div>
     <button type="button" class="quiet side-manage" data-fw="groups" title="新建、改名或删除 B站 的关注分组">${GROUPS_TITLE}</button>
     ${sideCount("out") || F.side === "out" ? `<hr>${item("out").replace("<button ", `<button title="${OUT_TIP}" `)}` : ""}${UI.sideFoot({ settingsAttrs: 'data-fw="settings" aria-label="关注设置"', settingsLabel: "关注设置" })}`;
   sideSlot.innerHTML = sideSelect();
@@ -350,7 +410,7 @@ function renderSyncChanges() {
 
 // 标签管理 and ✦ AI 打标签 with its state, as in 收藏夹. AI 打标签 works on followed UP 主: in 视频投稿 and 已出分拣范围 it is
 // disabled and says why, and with no UP 主 here, as 收藏夹's in an empty folder (a run or a proposal stays reachable).
-const noUpsText = () => (F.side.startsWith("g:") ? EMPTY_GROUP : "这里没有 UP 主");
+const noUpsText = () => F.side.startsWith("g:") ? EMPTY_GROUP : F.side === "pending" ? "没有待评估的 UP 主" : F.side === "kept" ? "还没有标记保留关注的 UP 主" : "这里没有 UP 主";
 const aiReason = () => (aiRunning() || AI.proposal ? "" : aiBlocked(F.tab, F.side) || (sideMids(D, rows, F.side).length ? "" : noUpsText()));
 function renderAiButton() {
   $("fwAiSlot").innerHTML = UI.tagButtons({ manageAttrs: 'data-fw="tags"', aiAttrs: 'data-fw="ai"', who: WHO, aiReason: aiReason(), noTags: !D.tags.length, picked: F.tab === "ups" ? selShown().length || F.sel.size : 0, running: aiRunning(), pending: Boolean(AI.proposal) });
@@ -379,7 +439,7 @@ function renderHead() {
   // As 收藏夹's. On B站限流 follow-bg.js's error is MdgErrors.TEXT.biliThrottled.
   const err = j.state === "failed" ? `刷新失败：${j.error}` : "";
   const out = F.side === "out";
-  E.title.innerHTML = out ? UI.titleHtml(UI.removedName, sideCount("out")) : UI.titleHtml("关注", D.list ? sideCount("all") : null);
+  E.title.innerHTML = out ? UI.titleHtml(UI.removedName, sideCount("out")) : UI.titleHtml(workbench ? sideLabel(F.side) : "关注", D.list ? sideCount(workbench ? F.side : "all") : null);
   renderLogin();
   E.meta.innerHTML = out
     ? UI.headMeta([...OUT_KINDS.map(([k, label]) => [sideMids(D, rows, "out").filter((m) => outKind(rows.get(m)) === k).length, label]).filter(([n]) => n).map(([n, label]) => `${n} 个${label}`), `不在关注分拣里了，标签都还留着，${UI.CLEAN_BACKUP.meta}`])
@@ -408,7 +468,7 @@ function renderTabs() {
 
 // The left column as a select with the same counts, for widths without the sidebar (in the top bar, see sideSlot).
 const sideSelect = () =>
-  `<select class="fw-side-select" name="followScope" data-fw="side" aria-label="UP 主范围">${sideIds(D)
+  `<select class="fw-side-select" name="followScope" data-fw="side" aria-label="UP 主范围">${sideIds(D, workbench)
     .map((id) => `<option value="${esc(id)}"${F.side === id ? " selected" : ""}>${id === `g:${SPECIAL}` ? "★ " : ""}${esc(sideLabel(id))} (${sideCount(id)})</option>`).join("")}</select>`;
 
 // Row 3 of UP 主: 全部 | 更新状态 | ✦ AI 刚打的 (only while there is one). 待查 always shows.
@@ -445,6 +505,10 @@ function renderUps() {
   shown = list;
   // Switching between groups keeps the selection (into or out of 已出分拣范围 clears it); the ones not listed count as 被筛选隐藏.
   for (const m of [...F.sel]) if (!rows.has(m)) F.sel.delete(m);
+  if (workbench && ["pending", "kept"].includes(F.side)) {
+    const scope = new Set(sideMids(D, rows, F.side));
+    for (const mid of F.sel) if (!scope.has(mid)) F.sel.delete(mid);
+  }
   // 已出分拣范围's row 3: 全部 | 在哪取消关注 (on 全部 and 已取消关注).
   const seg = out
     ? [UI.stateGroup(ALL, UI.filterBtn("data-fw-all", ALL, counts[""], !F.source)),
@@ -515,6 +579,11 @@ function hintHtml() {
 // The UP 主 whose videos the sync is reading now, as 粗看's 分析中… cards.
 const checking = () => (syncing(D.jobs) && D.jobs.phase === "arc" ? D.jobs.cur || "" : "");
 
+function watchEvidence(v) {
+  const pct = v.bvid && D.history?.[MdgLimits.KEYS.seen(v.bvid)]?.[0];
+  return pct > 0 ? ` · ${esc(MdgSurfaces.seenWords(pct, false))}` : "";
+}
+
 function upCard(mid) {
   const u = rows.get(mid);
   const now = nowSec();
@@ -541,7 +610,7 @@ function upCard(mid) {
   // 已取消关注 UP 主's too, as 收藏夹's 已出分拣范围 videos': a click takes the tag off, U puts it back.
   const chips = u.tagIds.map(tagOf).map((t) => UI.cardTagChip(t)).join("");
   const titles = u.titles.length
-    ? `<ul class="fw-titles">${u.titles.map((v) => `<li>${v.bvid ? `<a class="fw-title" href="${esc(video(v.bvid))}" data-play="${esc(v.bvid)}" title="在分拣台里播放">${esc(v.t)}</a>` : `<span class="fw-title">${esc(v.t)}</span>`}<span class="meta">${UI.agoHtml(v.c, now)}</span></li>`).join("")}</ul>`
+    ? `<ul class="fw-titles">${u.titles.map((v) => `<li>${v.bvid ? `<a class="fw-title" href="${esc(video(v.bvid))}" data-play="${esc(v.bvid)}" title="在分拣台里播放">${esc(v.t)}</a>` : `<span class="fw-title">${esc(v.t)}</span>`}<span class="meta">${UI.agoHtml(v.c, now)}${watchEvidence(v)}</span></li>`).join("")}</ul>`
     : "";
   // While a B站 batch runs, the buttons that write B站 (and 清理, which drops the records those batches write) are
   // disabled with why; the handler's guard is left for other paths.
@@ -551,6 +620,9 @@ function upCard(mid) {
     : kind
     ? `<button type="button" class="danger" data-unfollow="${esc(mid)}" aria-label="取消关注 ${esc(u.name)}"${busy}>取消关注</button>`
     : `<button type="button" class="star${u.special ? " on" : ""}" data-star="${esc(mid)}" aria-pressed="${u.special}" aria-label="${starLabel(!u.special)} ${esc(u.name)}"${UI.reasonAttrs(busyWhy(), `${starLabel(!u.special)}（改 B站）`)}>${u.special ? "★" : "☆"}</button>`;
+  const kept = retained(D, mid);
+  const decision = !workbench || kind ? "" : `<button type="button" data-fw="${kept ? "review" : "retain"}" title="只在 MoonDigest 中标记，不改 B站 关注">${kept ? "移回待评估" : "保留关注"}</button>${right}
+    <button type="button" class="danger" data-unfollow="${esc(mid)}" aria-label="取消关注 ${esc(u.name)}"${busy}>取消关注</button>`;
   const playing = F.viewing && (F.viewing === upView(mid) || u.titles.some((v) => v.bvid === F.viewing));
   return `<article class="card fw-up${sel ? " selected" : ""}${playing ? " playing" : ""}${F.cur === mid ? " focused" : ""}${pick.anchor && pick.mids[0] === mid ? " fw-target" : ""}" data-mid="${esc(mid)}" aria-label="${esc(u.name)}">
     <a class="fw-avatar" href="${space(mid)}" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true">${u.face ? `<img src="${esc(img(u.face, "96w_96h_1c"))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</a>
@@ -562,7 +634,7 @@ function upCard(mid) {
       ${titles}
       <div class="chips fw-foot-row">${chips}${u.gone ? "" : addBtn(mid, u.name)}</div>
     </div>
-    <div class="fw-right">${right}</div>
+    <div class="fw-right">${decision || right}</div>
   </article>`;
 }
 
@@ -594,7 +666,8 @@ function renderSel() {
   const gone = pool.filter((m) => rows.get(m)?.gone).length;
   const acts = (none) => F.side === "out"
     ? btn("refollow", "重新关注", busy || none || (!gone && "选中的都还关注着")) + btn("unfollow", "取消关注", busy || none || (k === gone && "选中的都已取消关注"), "danger")
-    : btn("pick-sel", MdgErrors.LABEL.tagsMenu, none) +
+    : (workbench ? (pool.every((mid) => retained(D, mid)) ? btn("review", "移回待评估", none) : btn("retain", "保留关注", none)) : "") +
+      btn("pick-sel", MdgErrors.LABEL.tagsMenu, none) +
       btn("copy-sel", "加进分组…", busy || none) +
       (groupId(F.side) ? btn("move-sel", "移到分组…", busy || none) : "") +
       btn("unfollow", "取消关注", busy || none, "danger");
@@ -1409,7 +1482,7 @@ function freshScope(id) {
 }
 function pickSide(id) {
   if (id === F.side) return;
-  if (id === "out" || F.side === "out") freshScope(id);
+  if (id === "out" || F.side === "out" || (workbench && [id, F.side].some((s) => ["pending", "kept"].includes(s)))) freshScope(id);
   F.side = id;
   saveView();
   fromTop();
@@ -1516,6 +1589,10 @@ main.addEventListener("click", async (e) => {
   if (re) return W.busy() ? toast(busyWhy()) : refollow([re.dataset.refollow]);
   const act = t.closest("[data-fw]")?.dataset.fw;
   if (!act || t.closest("select")) return;
+  if (workbench && (act === "retain" || act === "review")) {
+    const mid = t.closest(".fw-up")?.dataset.mid;
+    return markReviewed(mid ? [mid] : selShown(), act === "retain");
+  }
   if (act === "sync") startSync(t.closest("button"));
   else if (act === "dir") {
     const so = sortState();
@@ -1597,6 +1674,7 @@ E.list.addEventListener("mousemove", (e) => {
 // at most once a second.
 let redrawTimer = 0;
 chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "sync" && workbench && changes.seenShow && F.loaded) load().then(render);
   if (area === "sync" && (changes.followSlowDays || changes.followDeadDays)) {
     const days = normDays(changes.followSlowDays?.newValue ?? cfg.slowDays, changes.followDeadDays?.newValue ?? cfg.deadDays);
     cfg.slowDays = days.followSlowDays;
@@ -1611,6 +1689,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   // under the pages loaded now.
   if (syncFinished(fc.jobs?.oldValue, fc.jobs?.newValue) && F.feed) F.feed.stale = true;
   const keys = Object.keys(fc).filter((k) => KEYS.includes(k));
+  if (workbench && D.watchKeys && Object.keys(changes).some((k) => D.watchKeys.has(k))) keys.push("history");
   if (!keys.length) return;
   if (keys.every((k) => k === "jobs")) {
     const was = checking();

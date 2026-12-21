@@ -4,6 +4,14 @@
 
 B站 页面上的颜色是 `tokens.css` 的第三份拷贝：`content.css` 里的 `--mdg-*`（`content-tokens.selftest.js` 会核对）和 `badges.css` 里直接写的色值（也由 `content-tokens.selftest.js` 核对，新写死的色值要加进它的 `BADGE_TOKENS` 表）。改 token 时，在同一个 PR 里把这两处一起改。
 
+## 分拣台工作区
+
+默认入口用原来的收藏夹快照、判断、保留和待播数据。工作区的范围、筛选叠加和选中集合只在当前页面生效。跨夹合并保留每个收藏夹的时间，未指定夹时取最近一次。全选按完整匹配集计算，卡片每次挂载 60 条。经典版通过 `?classic` 进入。
+
+`wbLocalPlan` 只接受整句可确定的筛选条件，部分匹配不执行。用户主动选择后，`triage-plan` 只接收指令和模型选项，后台校验条件，页面本地匹配。预览和应用都核对当前范围，过期回复丢弃。`triage-compare` 只给模型编号和选中视频的内容，返回结果必须覆盖每个编号一次。两个入口都不能执行写操作。每次请求独立，扩展不自动追加模型调用。同一条在途指令去重。
+
+内容摘要仍按 BV 号读取已有的 `triage_analysis_` 记录。按要求评估只投影其中的一句话摘要和要点，缺失时回退到简介。评估结果由当前弹窗持有，与原分析中的判断分离，不新增一份内容缓存。关注保留标记按账号 ID 存入本地 `follow_retained`，随关注数据备份。
+
 ## 代码怎么共用
 
 - 两种模式都画的东西，只在 `extension/triage/shared.js`（`TriageUi`）里写一份：标题行、排序、搜索框、筛选片、第 3/4 行的行名（`labeledRow`）、第 4 行的标签片（`tagFilterChip`）、「已出分拣范围」的原因页签（`kindTabs`）、卡片上的「原在…」（`originChip`）、「清理」按钮（`cleanBtn`）和清理前的备份说法（`CLEAN_BACKUP`）、「AI 刚打的」片（`aiRecentChip`）、选中栏（`selbar`）、移动 / 复制弹窗（`askTransfer`：收藏夹传收藏夹，关注传分组）、左栏项（`sideItem`）、刷新和导出按钮、进度胶囊、空状态和里面的刷新（`refreshEmpty`）、头部收起（`headFold`，两种模式各自记在 `triage_head_folded`；列表滚动后加 `head-scrolled` 画头部下沿的阴影；它返回的函数由 `follow.js` 的 `setMode` 在切换 `body.follow-mode` 后立刻调用，新模式的收起状态不播动画地生效）、列表为空的原因（`noMatch`）、撤销前的确认（`undoAsk`）、设置行（`fillSetRows`，包括「AI 打标签每批数量」，数字框的范围和「默认 N」、提示里的数字（`data-num-min` / `data-num-max` / `data-num-default`）都来自 `NUM_SETTINGS`；提示里的数字由 `fillNumHints` 填，设置页 `options.html` 也加载 `shared.js` 用它；提示里引用的固定数（粗看一次请求带几个标题 `TriageUi.TITLES_PER_REQUEST`、粗看和 AI 打标签带的简介字数 `INTRO_CHARS`、细看没字幕时读的热门评论条数 `DEEP_COMMENTS`、笔记的热门评论条数、快捷追问和正文附加段落的上限、AI 读的字幕字数）写成 `data-hint-num`，也由 `fillNumHints` 从代码填）、输出上限留空时的「自动」（`autoMaxTokens`：粗看、AI 打标签、细看各一条公式，后台 `triageMaxTokens` 发请求和收藏夹设置的提示都用；AI 打标签读粗看的输出上限设置）、格式化函数、AI 建议的合并（标签名清洗和标签颜色在 `extension/tag-core.js`）。「收藏夹设置」和「关注设置」两个弹窗的结构都写在 `triage.html` 里。发现两边各写了一份，就合并进去。

@@ -744,7 +744,9 @@ const runSync = async () => {
     // 清理: the 已取消关注 records go, nothing is sent to B站.
     local.follow_unfollowed = { 7: { at: 1, tagIds: ["a"], source: "app" }, 8: { at: 2, tagIds: [], source: "bili" } };
     const sentBefore = posts.length;
+    local.follow_retained = { 7: 12, 8: 20, 9: 25 };
     await t.followForget({ mids: ["7", 9] });
+    assert.deepStrictEqual(plain(local.follow_retained), { 8: 20, 9: 25 }, "only forget the mark if the unfollowed record still exists");
     assert.deepStrictEqual([Object.keys(local.follow_unfollowed), posts.length], [["8"], sentBefore]);
 
     // 新建 / 改名 / 删除.
