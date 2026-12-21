@@ -43,6 +43,22 @@ function panel({ tab = video("BV1aa"), list = [] } = {}) {
   return p;
 }
 
+// Excerpts belong to the answer even when it finishes on another page.
+{
+  const tab = { ...web, pageAccess: "ready", pageMarkdown: "原文" };
+  const reading = { partial: true, count: 2, citations: [{ id: 2, title: "章节", text: "原文" }] };
+  const p = panel({ tab });
+  p.ask("问");
+  p.dispatch({ type: "STREAM_ENDED", raw: "回答【段2】", reading });
+  const restored = panel({ tab, list: plain(p.view().saved) });
+  assert.deepStrictEqual(plain(restored.view().messages[1].reading), reading);
+  restored.ask("追问");
+  const [detach] = restored.load(blank, { follow: true }).filter(e => e.type === "detach");
+  restored.dispatch({ ...detach, type: "REPLY_FINISHED", prompt: "追问", raw: "依据【段2】", reading });
+  assert.deepStrictEqual(plain(restored.view().saved[0].messages[3].reading), reading);
+  assert.ok(!restored.view().messages.length);
+}
+
 // ---- following (decideFollow): the table from #244, unchanged ----
 {
   const web = "https://example.com/home";

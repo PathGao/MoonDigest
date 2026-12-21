@@ -2,7 +2,7 @@
 // player frame's postMessage. Loaded nowhere at runtime; messages.selftest.js holds the code to it (every type sent is
 // here and handled, the fields a sender passes are listed, the listed fields are read by the handler, a builder returns
 // exactly the listed payload). Not here: the side panel's chat port (MdgCommon.CHAT_PORT: { action: "chat" | "stop" |
-// "detach" | "attach" } in, token / notice / done / stopped / error out), which background.js and sidepanel.js own between them.
+// "detach" | "attach" } in, token / notice / reading / done / stopped / error out), which background.js and sidepanel.js own between them.
 //   from      the files that send it
 //   to        the file whose listener answers it
 //   request   the fields besides type
@@ -45,6 +45,7 @@
     "page-player": { from: ["content.js", "triage/viewer-frame.js"], to: "background.js", request: ["ref"], response: ["data"] },
     "fetch-json": { from: ["content.js"], to: "background.js", request: ["url", "id"], response: ["data", "status"] },
     "fetch-json-cancel": { from: ["content.js"], to: "background.js", request: ["id"], response: [] },
+    "page-selection": { from: ["page-anchor.js"], to: "sidepanel.js", request: ["token", "text"], response: [] },
     "mdg-video-changed": { from: ["content.js"], to: "sidepanel.js", request: [], response: [] },
     "mdg-subtitle-changed": { from: ["content.js"], to: "sidepanel.js", request: [], response: [] },
     "popup-get-state": { from: ["popup.js"], to: "content.js", request: [], response: ["payload"], builder: "content.js:getPopupPayload", payload: POPUP_PAYLOAD },

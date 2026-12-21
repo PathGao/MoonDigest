@@ -1528,3 +1528,126 @@ body:has(#spInput:not(:placeholder-shown)) .sp-summary-btn {
   line-height: 1.4;
   padding-top: 2px;
 }
+
+.sp-suggestions:has(.sp-page-intro) {
+  margin-top: 0;
+}
+
+.sp-page-intro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--fs-md);
+  line-height: 1.6;
+}
+
+.sp-page-scope,
+.sp-page-selection {
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--surface-muted);
+  font-size: var(--fs-sm);
+}
+
+.sp-page-scope {
+  margin-bottom: var(--space-3);
+}
+
+.sp-page-scope > div {
+  color: var(--warn);
+  margin-block: var(--space-1);
+}
+
+.sp-page-intro details {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.sp-page-evidence summary,
+.sp-page-intro summary {
+  color: var(--link);
+  cursor: pointer;
+  padding-block: var(--space-1);
+}
+
+.sp-page-chapter,
+.sp-page-cite,
+.sp-page-selection button {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.sp-page-chapter {
+  display: flex;
+  width: 100%;
+  text-align: left;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+.sp-page-chapter span {
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  min-width: 2ch;
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-page-chapter::after {
+  content: "›";
+  margin-left: auto;
+  color: var(--text-2);
+}
+
+.sp-page-evidence {
+  color: var(--text-2);
+  margin-bottom: var(--space-2);
+  font-size: var(--fs-xs);
+}
+
+.sp-page-cite {
+  color: var(--link);
+  font-size: var(--fs-sm);
+  padding: 0 var(--space-1);
+  max-width: 100%;
+}
+
+.sp-page-chapter:hover,
+.sp-page-cite:hover,
+.sp-page-selection button:hover {
+  background: var(--field-bg);
+}
+
+.sp-page-cite.is-located,
+.sp-page-chapter.is-located {
+  color: #18191c;
+  background: #ffecae;
+}
+
+.sp-page-selection {
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+}
+
+.sp-page-selection div {
+  max-height: min(12vh, 5em);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.sp-page-selection button {
+  float: right;
+  font-size: var(--fs-lg);
+  width: 28px;
+}
+
+body:has(.sp-page-selection:not([hidden])) .sp-summary-btn {
+  display: none;
+}
